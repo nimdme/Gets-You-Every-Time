@@ -20,6 +20,9 @@ const open = async (width: number, height: number, sharp = false): Promise<Page>
 
 // The pieces: the empty title skyline, and the figure reaching out.
 const back = await open(1920, 1080);
+await back.evaluate('go(3)');
+await back.waitForTimeout(3500);
+await back.screenshot({ path: 'press/title.jpg', type: 'jpeg', quality: 86 });
 await back.addStyleTag({ content: '#menu, #pause { display: none !important }' });
 await back.evaluate('go(2)');
 const sky = `data:image/png;base64,${(await back.screenshot()).toString('base64')}`;
@@ -29,11 +32,11 @@ const hero = await art.evaluate(() => (window as any).__game.scene.textures.get(
 await art.close();
 const rye = readFileSync('node_modules/@fontsource/rye/files/rye-latin-400-normal.woff2').toString('base64');
 
-interface Cover { file: string; w: number; h: number; /** Size of a letter, and the middle of the title. */ size: number; tx: number; ty: number; /** The balloon's middle and width. */ bx: number; by: number; bw: number; /** The figure's middle and width. */ hx: number; hy: number; hw: number; skyX: string; }
-const cover = async ({ file, w, h, size, tx, ty, bx, by, bw, hx, hy, hw, skyX }: Cover) => {
+interface Cover { file: string; w: number; h: number; /** Size of a letter, and the middle of the title. */ size: number; tx: number; ty: number; /** The balloon's middle and width. */ bx: number; by: number; bw: number; /** The figure's middle and width. */ hx: number; hy: number; hw: number; skyX: string; /** For a very wide picture: how tall the sky is, and which part of it shows. */ skyH?: string; skyY?: string; }
+const cover = async ({ file, w, h, size, tx, ty, bx, by, bw, hx, hy, hw, skyX, skyH = '108%', skyY = '100%' }: Cover) => {
   const page = await browser.newPage({ viewport: { width: w, height: h } }), k = bw / 52;
   await page.setContent(`<style>@font-face { font-family: Rye; src: url(data:font/woff2;base64,${rye}); }
-    body { margin: 0; width: ${w}px; height: ${h}px; overflow: hidden; position: relative; background: url(${sky}) ${skyX} 100% / auto 108%; }
+    body { margin: 0; width: ${w}px; height: ${h}px; overflow: hidden; position: relative; background: url(${sky}) ${skyX} ${skyY} / auto ${skyH}; }
     body::before { content: ''; position: absolute; inset: 0; background: radial-gradient(ellipse 60% 55% at ${tx}px ${ty}px, #1f142988, #1f142900); }
     h1 { position: absolute; left: ${tx}px; top: ${ty}px; translate: -50% -50%; margin: 0; font: 400 ${size}px/.98 Rye; text-align: center; white-space: nowrap; color: #fff0d2; text-shadow: 0 .018em 0 #1f1429, 0 .036em 0 #1f1429, 0 .054em 0 #1f1429; }
     img, svg { position: absolute; overflow: visible; }</style>
@@ -53,8 +56,18 @@ await Promise.all([
   cover({ file: 'public/share-square.jpg', w: 1200, h: 1200, size: 172, tx: 600, ty: 700, bx: 850, by: 190, bw: 140, hx: 660, hy: 370, hw: 270, skyX: '38%' }),
   // For shops and videos.
   cover({ file: 'press/cover-itch-630x500.jpg', w: 630, h: 500, size: 86, tx: 315, ty: 296, bx: 436, by: 70, bw: 52, hx: 352, hy: 140, hw: 116, skyX: '38%' }),
+  // The top of the README.
+  cover({ file: 'press/banner.jpg', w: 1600, h: 560, size: 150, tx: 560, ty: 240, bx: 1320, by: 120, bw: 112, hx: 1185, hy: 398, hw: 230, skyX: '0%', skyH: '162%', skyY: '60%' }),
   cover({ file: 'press/cover-1920x1080.jpg', w: 1920, h: 1080, size: 205, tx: 650, ty: 425, bx: 1680, by: 240, bw: 200, hx: 1455, hy: 670, hw: 360, skyX: '30%' }),
 ]);
+
+// The button in the README, like the one on the title.
+const button = await browser.newPage({ viewport: { width: 400, height: 100 }, deviceScaleFactor: 2 });
+await button.setContent(`<style>@font-face { font-family: Rye; src: url(data:font/woff2;base64,${rye}); } body { margin: 0; height: 100px; display: grid; place-content: center; background: transparent; }
+  p { margin: 0; padding: 13px 38px 16px; border-radius: 99px; background: #cf4b45; border: 3px solid #ffdf9a; box-shadow: 0 5px 0 #1f1429; color: #fff3dc; font: 400 32px/1.1 Rye; white-space: nowrap; }</style><p>Come in and play</p>`);
+await button.evaluate(() => document.fonts.load('32px Rye').then(() => document.fonts.ready));
+await button.screenshot({ path: 'press/play.png', omitBackground: true });
+await button.close();
 
 // Icons. The browser tab gets a balloon with nothing behind it.
 const balloon = (n: number, bare: boolean) => `<svg xmlns="http://www.w3.org/2000/svg" width="${n}" height="${n}" viewBox="0 0 100 100">${bare ? '<path d="M50 72q9 10 0 26" fill="none" stroke="#c9a37a" stroke-width="4.5" stroke-linecap="round"/><ellipse cx="50" cy="38" rx="29" ry="36" fill="#e5383b"/><path d="M50 71l-8 9h16z" fill="#e5383b"/><ellipse cx="38" cy="25" rx="6" ry="11" fill="#fff" opacity=".45" transform="rotate(24 38 25)"/>' : ''}</svg>`;
