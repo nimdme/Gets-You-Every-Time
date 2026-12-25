@@ -1,0 +1,440 @@
+import { parseRoom, TILE, type ParsedRoom } from './room.ts';
+import type { Action, Input, Loop, Point, RoomDef } from './types.ts';
+
+/**
+ * The whole game world, without rendering. It advances in fixed 1/60 s ticks and
+ * has no randomness, so the same inputs always give the same result.
+ */
+export const DT = 1 / 60;
+export const PLAYER = { w: 18, h: 28 };
+export const MOVE = {
+  speed: 205, groundAccel: 1500, groundStop: 2200, airAccel: 1150,
+  gravity: 1500, maxFall: 760, jump: 520, jumpCut: 0.45,
+  coyote: 6, buffer: 7,
+  /** Fall speed with the coat open, and the lift from a lantern. */
+  glide: 105, lantern: 500,
+};
+const LANTERN = { w: 34, h: 38 };
+/** How far a lantern's light steadies a flickering block, in pixels. */
+const STEADY = 135;
+const DECOY = { w: 32, h: 38, vy: -560, back: 150 };
+/** Only the latest falls leave a light, so rooms never fill up. */
+export const MAX_LANTERNS = 3;
+const BALLOON = { w: 26, h: 34 };
+
+export interface Block {
+  id: string; x: number; y: number; w: number; h: number;
+  solid: boolean; visible: boolean; ghost: boolean; dropping: boolean; vy: number;
+  tween: null | { x0: number; y0: number; x1: number; y1: number; t: number; n: number };
+}
+interface Player {
+  x: number; y: number; vx: number; vy: number;
+  grounded: boolean; on: string | null; facing: 1 | -1;
+  coyote: number; buffer: number; jumping: boolean; held: boolean; lock: number;
+  gliding: boolean;
+  /** Height of the last ground, and where the player last dropped below it. */
+  safeY: number; lostX: number;
+  /** Last place the player stood on something fixed. */
+  standX: number; standY: number;
+  /** Ticks spent without moving. */
+  still: number;
+}
+interface Balloon { x: number; y: number; tween: Block['tween'] }
+
+export type SimEvent =
+  | { type: 'jump' } | { type: 'land'; speed: number } | { type: 'fall' } | { type: 'done' }
+  | { type: 'drop'; block: string } | { type: 'slide'; block: string }
+  | { type: 'spring'; block: string } | { type: 'shove' } | { type: 'balloon' }
+  | { type: 'sign'; sign: string; text: string } | { type: 'say'; line: string; wait: boolean }
+  | { type: 'hint'; text: string } | { type: 'glide' } | { type: 'pop'; index: number }
+  | { type: 'caught' } | { type: 'tumble'; tiles: number } | { type: 'wrap'; by: number } | { type: 'lantern'; index: number } | { type: 'bench'; index: number };
+
+export interface State {
+  tick: number;
+  player: Player;
+  blocks: Block[];
+  balloon: Balloon;
+  /** Lanterns already used on this attempt. */
+  used: boolean[];
+  /** Tick at which each popped decoy returns. */
+  popped: number[];
+  bench: number;
+  fired: boolean[];
+  /** Tick at which a repeating trap may fire again. */
+  rearm: number[];
+  /** While the player is being caught and set back on their feet. */
+  rescue: null | { t: number; n: number; x: number; y: number };
+  pending: { at: number; action: Action }[];
+  status: 'playing' | 'fallen' | 'done';
+}
+
+const ticks = (secs: number) => Math.max(0, Math.round(secs / DT));
+const ease = (t: number) => t * t * (3 - 2 * t);
+const approach = (v: number, to: number, by: number) => (v < to ? Math.min(v + by, to) : Math.max(v - by, to));
+const hits = (ax: number, ay: number, aw: number, ah: number, b: { x: number; y: number; w: number; h: number }) =>
+  ax < b.x + b.w && ax + aw > b.x && ay < b.y + b.h && ay + ah > b.y;
+
+export class Sim {
+  readonly def: RoomDef;
+  readonly attempt: number;
+  readonly room: ParsedRoom;
+  readonly lanterns: Point[];
+  /** Catch long drops in climbs. */
+  readonly net: boolean;
+  private readonly loops: (Loop & { x: number; y: number })[];
+  state: State;
+  events: SimEvent[] = [];
+
+  constructor(def: RoomDef, attempt = 0, { lanterns = [], bench = -1, net = false }: { lanterns?: Point[]; bench?: number; net?: boolean } = {}) {
+    const room = parseRoom(def);
+    const start = def.benches?.[bench] ?? room.start;
+    this.def = def;
+    this.attempt = attempt;
+    this.room = room;
+    this.lanterns = lanterns;
+    this.net = net;
+    const block = (b: { id: string; x: number; y: number; w: number; h: number }, ghost: boolean): Block => {
+      const visible = !def.hidden?.includes(b.id);
+      return {
+        id: b.id, x: b.x * TILE, y: b.y * TILE, w: b.w * TILE, h: b.h * TILE,
+        solid: visible && !ghost && !def.unreal?.includes(b.id), visible, ghost, dropping: false, vy: 0, tween: null,
+      };
+    };
+    this.state = {
+      tick: 0,
+      player: {
+        x: start.x * TILE + (TILE - PLAYER.w) / 2, y: (start.y + 1) * TILE - PLAYER.h,
+        vx: 0, vy: 0, grounded: true, on: null, facing: 1, coyote: 0, buffer: 0, jumping: false, held: false, lock: 0,
+        gliding: false, safeY: (start.y + 1) * TILE, lostX: start.x * TILE, standX: start.x * TILE, standY: (start.y + 1) * TILE, still: 0,
+      },
+      blocks: [...room.blocks.map((b) => block(b, false)), ...(def.props ?? []).map((p) => block(p, true))],
+      balloon: { x: room.balloon.x * TILE + 2, y: room.balloon.y * TILE - 8, tween: null },
+      used: lanterns.map(() => false),
+      popped: (def.decoys ?? []).map(() => 0),
+      bench: def.benches?.[bench] ? bench : -1,
+      fired: def.traps.map(() => false),
+      rearm: def.traps.map(() => 0),
+      rescue: null,
+      pending: [],
+      status: 'playing',
+    };
+    this.loops = (def.loops ?? []).map((l) => {
+      const b = this.state.blocks.find((x) => x.id === l.block)!;
+      return { ...l, x: b.x, y: b.y };
+    });
+    for (const b of this.state.blocks) Object.assign(b, this.pathAt(b, 0));
+    this.blinkBlocks();
+  }
+
+  step(input: Input): void {
+    this.events = [];
+    const s = this.state;
+    if (s.status !== 'playing') return;
+    s.tick++;
+    const due = s.pending.filter((p) => p.at <= s.tick);
+    s.pending = s.pending.filter((p) => p.at > s.tick);
+    for (const p of due) this.act(p.action);
+    this.blinkBlocks();
+    for (const b of s.blocks) this.moveBlock(b);
+    if (s.rescue) { this.carry(); this.moveBalloon(); return; }
+    this.movePlayer(input);
+    if (this.def.endless) this.wrapAround();
+    if (this.state.player.y + PLAYER.h <= this.state.player.safeY + 4) this.state.player.lostX = this.state.player.x;
+    this.touchLights();
+    this.runTraps();
+    this.moveBalloon();
+
+    const p = s.player;
+    const drop = this.def.companion ? 2.6 : this.net && this.def.climb ? 7 : Infinity;
+    if (p.y + PLAYER.h > p.standY + drop * TILE && s.status === 'playing') {
+      s.rescue = { t: 0, n: 54, x: p.x, y: p.y };
+      this.events.push({ type: 'caught' });
+      return;
+    }
+    if (s.status === 'playing' && p.y > this.room.rows * TILE + 30) {
+      s.status = 'fallen';
+      this.events.push({ type: 'fall' });
+    } else if (s.status === 'playing' && !this.def.endless && !s.balloon.tween && hits(p.x, p.y, PLAYER.w, PLAYER.h, { ...s.balloon, ...BALLOON })) {
+      // A balloon in flight cannot be caught, or it could be grabbed as it flees past the player.
+      s.status = 'done';
+      this.events.push({ type: 'done' });
+    }
+  }
+
+  /** A hand takes hold and lifts the player back to where they last stood. */
+  private carry(): void {
+    const s = this.state, r = s.rescue!, p = s.player;
+    r.t++;
+    const k = ease(Math.max(0, (r.t - 12) / (r.n - 12)));
+    p.x = r.x + (p.standX - r.x) * k;
+    p.y = r.y + (p.standY - PLAYER.h - 2 - r.y) * k - Math.sin(k * Math.PI) * 14;
+    Object.assign(p, { vx: 0, vy: 0, gliding: false, grounded: false, on: null, still: 0 });
+    if (r.t >= r.n) { s.rescue = null; p.safeY = p.standY; }
+  }
+  /** The place repeats every 32 tiles, so walking on arrives where it began. */
+  private wrapAround(): void {
+    const p = this.state.player, span = 32 * TILE, mid = (this.room.cols * TILE) / 2;
+    const by = p.x > mid + span / 2 ? -span : p.x < mid - span / 2 ? span : 0;
+    if (by) { p.x += by; p.standX += by; this.events.push({ type: 'wrap', by }); }
+  }
+
+  private solidAt(x: number, y: number): { x: number; y: number; w: number; h: number; id: string | null } | null {
+    const x0 = Math.floor(x / TILE), x1 = Math.ceil((x + PLAYER.w) / TILE);
+    const y0 = Math.max(0, Math.floor(y / TILE)), y1 = Math.min(this.room.rows, Math.ceil((y + PLAYER.h) / TILE));
+    for (let ty = y0; ty < y1; ty++) for (let tx = x0; tx < x1; tx++) {
+      if (this.room.solid[ty]![tx]) return { x: tx * TILE, y: ty * TILE, w: TILE, h: TILE, id: null };
+    }
+    for (const b of this.state.blocks) if (b.solid && hits(x, y, PLAYER.w, PLAYER.h, b)) return b;
+    return null;
+  }
+
+  private loopAt(id: string, tick: number): { x: number; y: number } | null {
+    const l = this.loops.find((x) => x.block === id);
+    if (!l) return null;
+    const k = (1 - Math.cos(2 * Math.PI * (tick / ticks(l.secs) + (l.phase ?? 0)))) / 2;
+    return { x: l.x + l.dx * TILE * k, y: l.y + l.dy * TILE * k + (l.arc ?? 0) * TILE * 4 * k * (1 - k) };
+  }
+
+  private pathAt(b: Block, tick: number): { x: number; y: number } | null {
+    const o = this.def.orbits?.find((x) => x.block === b.id);
+    if (o) {
+      const a = 2 * Math.PI * (tick / ticks(o.secs) + (o.phase ?? 0));
+      return { x: (o.x + Math.sin(a) * o.r) * TILE - b.w / 2, y: (o.y - Math.cos(a) * o.r) * TILE };
+    }
+    const belt = this.def.belts?.find((x) => x.blocks.includes(b.id));
+    if (!belt) return this.loopAt(b.id, tick);
+    const span = (belt.to - belt.from) * TILE, start = this.room.blocks.find((x) => x.id === b.id)!;
+    const along = (start.x - belt.from) * TILE + belt.speed * TILE * DT * tick;
+    return { x: belt.from * TILE + (((along % span) + span) % span), y: start.y * TILE };
+  }
+
+  /** Whether a flickering block is there, and for how many more ticks. */
+  blinkAt(id: string): { on: boolean; left: number } | null {
+    const f = this.def.blinks?.find((x) => x.block === id);
+    if (!f) return null;
+    const b = this.state.blocks.find((x) => x.id === id)!;
+    if (this.lanterns.some((l) => Math.hypot(l.x - b.x - b.w / 2, l.y - b.y) < STEADY)) return { on: true, left: Infinity };
+    const on = ticks(f.on), all = on + ticks(f.off), t = (this.state.tick + Math.round((f.phase ?? 0) * all)) % all;
+    return t < on ? { on: true, left: on - t } : { on: false, left: all - t };
+  }
+  private blinkBlocks(): void {
+    for (const f of this.def.blinks ?? []) {
+      const b = this.state.blocks.find((x) => x.id === f.block)!;
+      if (!b.dropping) b.visible = b.solid = this.blinkAt(f.block)!.on;
+    }
+  }
+
+  /** Lanterns lift a player in the air. Benches become the place to return to. */
+  private touchLights(): void {
+    const s = this.state, p = s.player;
+    if (!p.grounded) this.lanterns.forEach((l, i) => {
+      if (s.used[i] || !hits(p.x, p.y, PLAYER.w, PLAYER.h, { x: l.x - LANTERN.w / 2, y: l.y - LANTERN.h / 2, ...LANTERN })) return;
+      s.used[i] = true;
+      Object.assign(p, { vy: -MOVE.lantern, jumping: false, coyote: 0 });
+      this.events.push({ type: 'lantern', index: i });
+    });
+    this.def.decoys?.forEach((d, i) => {
+      if (s.popped[i]! > s.tick || !hits(p.x, p.y, PLAYER.w, PLAYER.h, { x: (d.x + 0.5) * TILE - DECOY.w / 2, y: (d.y + 0.5) * TILE - DECOY.h / 2, w: DECOY.w, h: DECOY.h })) return;
+      s.popped[i] = s.tick + DECOY.back;
+      Object.assign(p, { vy: DECOY.vy, jumping: false, coyote: 0, grounded: false, on: null });
+      this.events.push({ type: 'pop', index: i });
+    });
+    this.def.benches?.forEach((b, i) => {
+      if (i <= s.bench || !p.grounded || Math.abs(p.x + PLAYER.w / 2 - (b.x + 0.5) * TILE) > TILE || Math.abs(p.y + PLAYER.h - (b.y + 1) * TILE) > 4) return;
+      s.bench = i;
+      this.events.push({ type: 'bench', index: i });
+    });
+  }
+
+  /** Where a fall leaves its light: above the point of no return, within reach of a jump. */
+  lanternFromFall(): Point {
+    const p = this.state.player;
+    const at = { x: Math.max(TILE, Math.min(p.lostX + PLAYER.w / 2, this.room.cols * TILE - TILE)), y: p.safeY - 56 };
+    while (at.y > TILE && this.room.solid[Math.floor(at.y / TILE)]?.[Math.floor(at.x / TILE)]) at.y -= TILE;
+    return at;
+  }
+
+  private moveBlock(b: Block): void {
+    if (b.dropping) {
+      b.vy += 1700 * DT;
+      b.y += b.vy * DT;
+      return;
+    }
+    let to: { x: number; y: number } | null = this.pathAt(b, this.state.tick);
+    if (b.tween) {
+      const t = b.tween;
+      t.t++;
+      const k = ease(t.t / t.n);
+      to = { x: t.x0 + (t.x1 - t.x0) * k, y: t.y0 + (t.y1 - t.y0) * k };
+      if (t.t >= t.n) b.tween = null;
+    }
+    if (!to) return;
+    const dx = to.x - b.x, dy = to.y - b.y;
+    b.x = to.x;
+    b.y = to.y;
+    if (Math.abs(dx) > TILE) return; // A belt starting again carries nobody.
+    if (!b.solid) return;
+    const p = this.state.player;
+    if (p.grounded && p.on === b.id) {
+      if (!this.solidAt(p.x + dx, p.y + dy)) { p.x += dx; p.y += dy; } else p.y = b.y - PLAYER.h;
+    } else if (hits(p.x, p.y, PLAYER.w, PLAYER.h, b)) {
+      // A moving block pushes the player ahead of it.
+      if (Math.abs(dx) >= Math.abs(dy)) p.x = dx < 0 ? b.x - PLAYER.w : b.x + b.w;
+      else p.y = dy < 0 ? b.y - PLAYER.h : b.y + b.h;
+      // Squeezed against something solid: lift the player out on top instead of trapping them.
+      if (this.solidAt(p.x, p.y)) { p.y = b.y - PLAYER.h; p.vy = 0; }
+    }
+  }
+
+  /** Whether the wind is blowing, and for how many more ticks. */
+  gustAt(): { on: boolean; left: number } {
+    const g = this.def.gust;
+    if (!g) return { on: false, left: Infinity };
+    const off = ticks(g.off), all = off + ticks(g.on), t = this.state.tick % all;
+    return t < off ? { on: false, left: off - t } : { on: true, left: all - t };
+  }
+
+  private movePlayer(input: Input): void {
+    const p = this.state.player;
+    const dir = p.lock > 0 ? 0 : Number(input.right) - Number(input.left);
+    if (dir) p.facing = dir > 0 ? 1 : -1;
+    if (p.lock > 0) p.lock--;
+    else {
+      const accel = p.grounded ? (dir ? MOVE.groundAccel : MOVE.groundStop) : MOVE.airAccel;
+      const wind = p.grounded || !this.gustAt().on ? 0 : this.def.gust!.dir * (p.gliding ? 215 : 60);
+      p.vx = approach(p.vx, dir * MOVE.speed + wind, accel * DT);
+    }
+
+    p.buffer = input.jump && !p.held ? MOVE.buffer : Math.max(0, p.buffer - 1);
+    p.held = input.jump;
+    p.coyote = p.grounded ? MOVE.coyote : Math.max(0, p.coyote - 1);
+    if (p.buffer > 0 && p.coyote > 0 && p.lock === 0) {
+      p.vy = -MOVE.jump;
+      p.buffer = 0;
+      p.coyote = 0;
+      p.grounded = false;
+      p.jumping = true;
+      this.events.push({ type: 'jump' });
+    }
+    if (p.jumping && !input.jump && p.vy < 0) { p.vy *= MOVE.jumpCut; p.jumping = false; }
+    if (p.vy >= 0) p.jumping = false;
+    p.vy = Math.min(p.vy + MOVE.gravity * DT, MOVE.maxFall);
+
+    // Hold jump in the air to open the coat. A fresh press waits a moment first,
+    // because it may be meant as the next jump.
+    const open = input.jump && p.buffer === 0 && !p.grounded && p.lock === 0 && !this.def.noGlide;
+    const wind = open && this.def.winds?.find((w) => hits(p.x, p.y, PLAYER.w, PLAYER.h, { x: w.x * TILE, y: w.y * TILE, w: w.w * TILE, h: w.h * TILE }));
+    const was = p.gliding;
+    p.gliding = open && (p.vy > 0 || !!wind);
+    if (wind) p.vy = approach(p.vy, -(wind.speed ?? 250), 3200 * DT);
+    else if (p.gliding && p.vy > MOVE.glide) p.vy = approach(p.vy, MOVE.glide, 4200 * DT);
+    if (p.gliding && !was) this.events.push({ type: 'glide' });
+
+    p.x += p.vx * DT;
+    let hit = this.solidAt(p.x, p.y);
+    if (hit) { p.x = p.vx > 0 ? hit.x - PLAYER.w : hit.x + hit.w; p.vx = 0; }
+    p.x = Math.max(0, Math.min(p.x, this.room.cols * TILE - PLAYER.w));
+
+    const wasGrounded = p.grounded, speed = p.vy;
+    p.y += p.vy * DT;
+    p.grounded = false;
+    p.on = null;
+    hit = this.solidAt(p.x, p.y);
+    if (hit) {
+      if (p.vy >= 0) {
+        p.y = hit.y - PLAYER.h;
+        p.grounded = true;
+        p.on = hit.id;
+        p.gliding = false;
+        const fell = (hit.y - p.safeY) / TILE;
+        if (!wasGrounded && this.def.climb && fell > 9) this.events.push({ type: 'tumble', tiles: fell });
+        p.safeY = hit.y;
+        if (hit.id === null) { p.standX = Math.max(hit.x - PLAYER.w / 2, Math.min(p.x, hit.x + TILE - PLAYER.w / 2)); p.standY = hit.y; }
+        if (!wasGrounded) this.events.push({ type: 'land', speed });
+      } else p.y = hit.y + hit.h;
+      p.vy = 0;
+    }
+    p.still = p.grounded && !input.left && !input.right && !input.jump && Math.abs(p.vx) < 1 ? p.still + 1 : 0;
+  }
+
+  private runTraps(): void {
+    const s = this.state, p = s.player;
+    this.def.traps.forEach((trap, i) => {
+      if (s.fired[i] && !trap.repeat) return;
+      const { min = 0, max = Infinity } = trap.attempts ?? {};
+      if (this.attempt < min || this.attempt > max) return;
+      const w = trap.when;
+      const now = 'enter' in w
+        ? hits(p.x, p.y, PLAYER.w, PLAYER.h, { x: w.enter.x * TILE, y: w.enter.y * TILE, w: w.enter.w * TILE, h: w.enter.h * TILE })
+        : 'landOn' in w ? p.grounded && p.on === w.landOn
+        : 'still' in w ? p.still >= ticks(w.still) : s.tick >= ticks(w.after);
+      if (s.fired[i]) {
+        if (!now && s.tick >= s.rearm[i]!) s.fired[i] = false;
+        return;
+      }
+      if (!now) return;
+      if (trap.away) {
+        const b = s.blocks.find((x) => x.id === trap.away)!, home = this.homeOf(b);
+        if (b.tween || p.on === b.id || (Math.abs(b.x - home.x) < 1 && Math.abs(b.y - home.y) < 1)) return;
+      }
+      s.fired[i] = true;
+      s.rearm[i] = s.tick + ticks(trap.repeat ?? 0);
+      for (const action of trap.actions) {
+        if (action.delay) s.pending.push({ at: s.tick + ticks(action.delay), action });
+        else this.act(action);
+      }
+    });
+  }
+
+  private homeOf(b: Block): Point {
+    const from = this.room.blocks.find((x) => x.id === b.id) ?? this.def.props!.find((x) => x.id === b.id)!;
+    return { x: from.x * TILE, y: from.y * TILE };
+  }
+
+  private act(a: Action): void {
+    const s = this.state;
+    const b = 'block' in a ? s.blocks.find((x) => x.id === a.block)! : null;
+    switch (a.do) {
+      case 'drop': b!.dropping = true; b!.solid = false; b!.tween = null; this.events.push({ type: 'drop', block: a.block }); break;
+      case 'move':
+        b!.tween = { x0: b!.x, y0: b!.y, x1: b!.x + a.dx * TILE, y1: b!.y + a.dy * TILE, t: 0, n: Math.max(1, ticks(a.secs)) };
+        this.events.push({ type: 'slide', block: a.block });
+        break;
+      case 'send': {
+        const home = this.homeOf(b!), to = { x: home.x + a.dx * TILE, y: home.y + a.dy * TILE };
+        if (Math.abs(b!.x - to.x) < 1 && Math.abs(b!.y - to.y) < 1) break;
+        b!.tween = { x0: b!.x, y0: b!.y, x1: to.x, y1: to.y, t: 0, n: Math.max(1, ticks(a.secs)) };
+        this.events.push({ type: 'slide', block: a.block });
+        break;
+      }
+      case 'show': b!.visible = true; b!.solid = !b!.ghost; break;
+      case 'hide': b!.visible = false; b!.solid = false; break;
+      case 'finish': s.status = 'done'; this.events.push({ type: 'done' }); break;
+      case 'spring':
+        if (s.player.on === a.block) { s.player.vy = a.vy; s.player.grounded = false; s.player.on = null; s.player.coyote = 0; s.player.jumping = false; }
+        this.events.push({ type: 'spring', block: a.block });
+        break;
+      case 'shove':
+        Object.assign(s.player, { vx: a.vx, vy: a.vy, lock: ticks(a.lock), grounded: false, on: null, coyote: 0, jumping: false });
+        this.events.push({ type: 'shove' });
+        break;
+      case 'balloon':
+        s.balloon.tween = { x0: s.balloon.x, y0: s.balloon.y, x1: a.x * TILE + 2, y1: a.y * TILE - 8, t: 0, n: Math.max(1, ticks(a.secs)) };
+        this.events.push({ type: 'balloon' });
+        break;
+      case 'sign': this.events.push({ type: 'sign', sign: a.sign, text: a.text }); break;
+      case 'hint': this.events.push({ type: 'hint', text: a.text }); break;
+      case 'say': this.events.push({ type: 'say', line: a.line, wait: !!a.wait }); break;
+    }
+  }
+
+  private moveBalloon(): void {
+    const b = this.state.balloon, t = b.tween;
+    if (!t) return;
+    t.t++;
+    const k = ease(t.t / t.n);
+    b.x = t.x0 + (t.x1 - t.x0) * k;
+    b.y = t.y0 + (t.y1 - t.y0) * k;
+    if (t.t >= t.n) b.tween = null;
+  }
+}

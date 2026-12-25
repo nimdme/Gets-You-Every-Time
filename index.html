@@ -1,0 +1,27 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover, user-scalable=no">
+  <meta name="theme-color" content="#1f1429">
+  <meta name="description" content="A small platform game about a carnival, a red balloon and floors that cannot be trusted.">
+  <title>Visiting Hours</title>
+  <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 32 32'%3E%3Cellipse cx='16' cy='13' rx='9' ry='11' fill='%23e5383b'/%3E%3Cpath d='M16 24q4 3 0 8' stroke='%23b98' fill='none'/%3E%3C/svg%3E">
+</head>
+<body>
+  <main id="stage">
+    <div id="game" aria-label="Game"></div>
+    <p id="caption" aria-live="polite"></p>
+    <p id="hint"></p>
+    <div id="card" aria-live="polite"><span></span><strong></strong></div>
+    <div id="words" aria-live="polite"><span></span><strong></strong><span></span></div>
+    <button id="pause" type="button" aria-label="Pause" hidden>II</button>
+    <div id="menu" hidden></div>
+  </main>
+  <div id="touch" hidden>
+    <div class="pads"><button type="button" data-input="left" aria-label="Left">◀</button><button type="button" data-input="right" aria-label="Right">▶</button></div>
+    <button type="button" data-input="jump" aria-label="Jump">▲</button>
+  </div>
+  <script type="module" src="/src/main.ts"></script>
+</body>
+</html>
