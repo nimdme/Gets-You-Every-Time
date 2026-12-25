@@ -8,6 +8,21 @@ const LENGTH = 35;
 const GROUND = 420;
 const mix = (a: number, b: number, k: number) => a + (b - a) * k;
 
+/** Said once, in the dark, before a first story. It must not hint at what the story is about. */
+export function foreword(s: RoomScene, done: () => void): Film {
+  const { stage, host } = s;
+  stage.setVisible(true);
+  return new Film(9.6, [
+    { at: 0.5, run: () => host.words('This is more than a jumping game.', '', '', false, "It's a story. Take your time, and read what you're told.\nIf you miss something, pause, and it will be there.") },
+    { at: 2.4, run: () => host.lastWords(true) },
+    { at: 8.4, run: () => host.words() },
+  ], (_, secs) => {
+    s.aim(secs, true, { x: 420, y: 300 });
+    stage.clear().fillStyle(0x0d0816, 1).fillRect(s.left - 20, s.top - 20, 1000, 580);
+    s.draw(1, secs, true);
+  }, () => { host.words(); done(); });
+}
+
 /**
  * The opening: a drawing draws itself, its balloon lifts off the page, and a
  * small figure follows it out of a dark room, across a wet field at night, to

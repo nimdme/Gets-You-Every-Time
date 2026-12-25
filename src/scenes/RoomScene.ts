@@ -18,7 +18,7 @@ import { build } from '../core/room.ts';
 import { ending, found } from './Ending.ts';
 import { interlude } from './Interlude.ts';
 import { bothOverStillWater, reachesStillWater, reflection } from './Reflection.ts';
-import { intro } from './Intro.ts';
+import { foreword, intro } from './Intro.ts';
 import { Weather } from './Weather.ts';
 
 /** The scenery behind the title. Nobody is in it. */
@@ -361,10 +361,11 @@ export class RoomScene extends Phaser.Scene {
   }
 
   /** The opening. See Intro.ts. */
-  intro(done: () => void): void {
+  intro(first: boolean, done: () => void): void {
     this.load_(ROOMS[0]!, 0);
     this.mode = 'film';
-    this.film = intro(this, () => { this.film = null; done(); });
+    const open = () => { this.film = intro(this, () => { this.film = null; done(); }); };
+    if (first) this.film = foreword(this, () => { this.host.skipHint(); open(); }); else open();
   }
 
   /** The hill at the end of a chapter, and the walk into the next one. See Interlude.ts. */

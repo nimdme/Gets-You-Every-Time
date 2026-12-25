@@ -35,6 +35,14 @@ async function skipIntro(page: Page) {
   // The first tap may only say what a second one does.
   await expect.poll(async () => { await page.locator('#stage').dispatchEvent('pointerdown'); return page.evaluate(() => window.__game.scene.mode); }).toBe('play');
 }
+/** Skips the words before a first story. The opening itself must come next, not be lost with them. */
+async function skipForeword(page: Page, skip: () => Promise<void>) {
+  await expect(page.locator('#words')).toHaveClass(/on/, { timeout: 15_000 });
+  await expect.poll(() => page.evaluate(() => (window.__game.scene.film?.time ?? 0) > 0.7)).toBe(true);
+  await skip();
+  await expect(page.locator('#words')).not.toHaveClass(/on/);
+  expect(await page.evaluate(() => window.__game.scene.mode)).toBe('film');
+}
 const saved = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('visiting-hours')!));
 
 rooms.forEach(([id, { attempt, replay }], i) => {
@@ -191,6 +199,7 @@ test('nobody can jump past the still water', async ({ page }) => {
 test('E skips a story scene, and jump does not', async ({ page }) => {
   await open(page);
   await enter(page, 'Come in');
+  await skipForeword(page, () => page.keyboard.press('e'));
   await expect.poll(() => page.evaluate(() => (window.__game.scene.film?.time ?? 0) > 0.7)).toBe(true);
   await page.keyboard.press('Space', { delay: 120 });
   await expect(page.locator('#hint')).toHaveText('Press E to skip');
@@ -278,6 +287,10 @@ test('the intro plays through by itself and hands over control', async ({ page }
   test.setTimeout(100_000);
   await open(page);
   await enter(page, 'Come in');
+  // A first story says what it is, and nothing about what it is about.
+  await expect(page.locator('#words')).toHaveClass(/on/, { timeout: 15_000 });
+  await expect(page.locator('#words')).toContainText('more than a jumping game');
+  await expect(page.locator('#words em')).toHaveClass(/on/, { timeout: 10_000 });
   await expect(page.locator('#caption')).toContainText('the carnival one again', { timeout: 15_000 });
   await expect(page.locator('#caption')).toContainText('Close your eyes', { timeout: 20_000 });
   await expect(page.locator('#caption')).toContainText('a whole carnival', { timeout: 60_000 });
@@ -374,6 +387,7 @@ test.describe('on a phone', () => {
   test('one stray tap does not lose a story scene, and the buttons are away while it plays', async ({ page }) => {
     await open(page);
     await page.getByRole('button', { name: 'Come in' }).tap();
+    await skipForeword(page, async () => { for (let i = 0; i < 2; i++) await page.locator('#stage').dispatchEvent('pointerdown'); });
     await expect.poll(() => page.evaluate(() => (window.__game.scene.film?.time ?? 0) > 0.7), { timeout: 15_000 }).toBe(true);
     await expect(page.locator('#touch')).toBeHidden();
     await page.evaluate(() => window.__game.hint(''));

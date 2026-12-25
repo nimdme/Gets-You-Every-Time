@@ -61,7 +61,7 @@ const all: Parameters<typeof shoot>[] = [
   ['roll3', 'play(24); s.ending(37, () => {}); s.film.skip(); s.script = []; go(86);', [['01', ''], ['02', 'go(8)'], ['03', 'go(5)'], ['04', 'go(3)'], ['05', 'go(4)'], ['06', 'go(3)'], ['07', 'go(4)'], ['08', 'go(7)']]],
 ];
 const early: Parameters<typeof shoot>[] = [
-  ['intro', 'g.play(true);', [['01', 'go(2.6)'], ['02', 'go(2.7)'], ['03', 'go(1.2)'], ['04', 'go(4.6)'], ['05', 'go(1.8)'], ['06', 'go(1.4)']]],
+  ['intro', 'g.play(true); s.film.skip();', [['01', 'go(2.6)'], ['02', 'go(2.7)'], ['03', 'go(1.2)'], ['04', 'go(4.6)'], ['05', 'go(1.8)'], ['06', 'go(1.4)']]],
   ['later', 'g.play(true); go(16.9);', [['01', ''], ['02', 'go(3.7)'], ['03', 'go(2.4)'], ['04', 'go(2.6)'], ['05', 'go(1.1)'], ['06', 'go(2)'], ['07', 'go(2)'], ['08', 'go(2.4)']]],
   ['mid', '', [['again', 'play(5, { bench: 0 }); keys("R", 0.6); go(0.6)'], ['bell', 's.sim.state.player.x = 1260; go(0.55)'], ['ducks', 'play(6); keys("R", 0.5); keys("RJ", 0.5); keys("", 1)'], ['ducks2', 'play(6, { bench: 0 }); keys("R", 0.4); go(1.5)']]],
   ['walk', 'play(4); g.save.falls = 34; g.save.room = 5; s.hill(1, 34, 5, () => s.begin(5, false));', [['01', 'go(1.8)'], ['02', 'go(11)'], ['03', 's.film.skip(); go(3)'], ['04', 'go(3)'], ['05', 'go(1.8)'], ['06', 'go(2.2)'], ['07', 'go(2.5)'], ['08', 'go(2.7)'], ['09', 'go(1)']]],

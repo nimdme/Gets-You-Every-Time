@@ -129,7 +129,7 @@ export class Game {
     if (intro) {
       this.audio.setMood('clock');
       this.skipHint();
-      this.scene.intro(() => { this.hint(''); this.scene.begin(0, true); });
+      this.scene.intro(!this.save.finished, () => { this.hint(''); this.scene.begin(0, true); });
     } else {
       this.scene.begin(this.save.room, true);
     }
