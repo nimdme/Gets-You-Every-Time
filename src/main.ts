@@ -5,13 +5,14 @@ import '@fontsource/rye/400.css';
 import '@fontsource/gochi-hand/400.css';
 import './ui/style.css';
 import Phaser from 'phaser';
+import { loadCustom } from './art/custom.ts';
 import { LITE, RES } from './art/textures.ts';
 import { Game } from './game.ts';
 
 // Signs and drawings are drawn to a canvas, so their fonts have to be ready first.
-await Promise.race([
+await Promise.all([loadCustom(), Promise.race([
   Promise.all(['16px Rye', '16px "Gochi Hand"', 'italic 500 16px Alegreya'].map((f) => document.fonts.load(f))),
-  new Promise((r) => setTimeout(r, 2000))]);
+  new Promise((r) => setTimeout(r, 2000))])]);
 
 const game = new Game();
 new Phaser.Game({

@@ -27,6 +27,8 @@ export const ana: RoomDef = {
   ]),
   blinks: [fade('a', 0), fade('b', 0.7), fade('c', 0.4), fade('d', 0), fade('e', 0.7), fade('f', 0.4)],
   benches: [{ x: 28, y: 13 }],
+  // The same sign as at the start of Chapter 2.
+  signs: [{ id: 'tickets', x: 4.6, y: 11.2, text: 'TICKETS: ASK ANA' }],
   opening: { 0: 'ana.name' },
   traps: [{ when: { enter: { x: 26, y: 7, w: 5, h: 7 } }, actions: [{ do: 'say', line: 'ana.song', wait: true }] }],
 };

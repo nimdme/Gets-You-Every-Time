@@ -1,4 +1,4 @@
-# Visiting Hours: story bible
+# Gets You Every Time: story bible
 
 **This file gives away the ending.**
 
@@ -21,6 +21,7 @@ Tomas ran a small travelling carnival and built its funhouse, full of trick floo
 6. Restraint. Silence and small gestures over speeches.
 7. The title screen, content note and store page must not hint at the twist.
 8. Wren's gender is never stated. Use "they".
+9. From Chapter 5 on, Wren never asks him whether he remembers. They have learned to tell him instead ("I love this one"), which is also what the page about dementia advises.
 
 ## Clues in plain sight
 
@@ -38,6 +39,13 @@ Tomas ran a small travelling carnival and built its funhouse, full of trick floo
 - **The lanterns.** Every fall leaves a light where he was lost, and it lifts him on the next try. Trying again is never wasted. The figure in Chapter 5 carries one of these lanterns.
 - **The hill.** Each chapter ends with him on a bench under every light so far. In the ending, the sky holds all of them as the number appears.
 - **The easy way.** It cannot be crossed at first. Enough falls light a path over it.
+
+## What must be clear without the notes
+
+- **Who is talking.** "You and me built that floor" rules out a parent.
+- **Ana is Mum.** Chapter 2 says that Mum did the tickets, and the sign says TICKETS: ASK ANA. The same sign stands in "Ana" in Chapter 4.
+- **Who blamed whom, and when.** Grandpa was sure who had taken the watch, and they were "both a lot older by then".
+- **The water comes first.** Before it, no line may say that the player does not know the voice.
 
 ## Building the bond, then breaking it
 
@@ -97,7 +105,7 @@ All of it is in `src/content/oddities.ts`. Cabins vanish from the wheel, then te
 | Lost | Endless, and nothing works except standing still | **The promise is kept: "There you are."** |
 | Got you | Chapter 1's first room. The floor drops, and a scarf catches him | He cannot fall any more |
 | Good words | THE ADMIRAL, TOAST, ONE COAT, BUDGE UP. They all hold | What the illness did not get. The new drawing |
-| Who is that | In the water he is tall, and Wren is a small child with a balloon | The truth, for anyone who looks down |
+| Who is that | On the jetty the water goes still. First it shows the small one and the tall one. Then it changes: an old man, holding the hand of a child with a balloon. The picture turns over until those two are the right way up | The truth, shown to everybody and explained to nobody. "You're the tall one. You always were." |
 | One more ride | A slow turn of the wheel together | "Somebody must have loved me an awful lot to build this." |
 | Last step | The first step. It drops an inch | The ending |
 
@@ -118,7 +126,7 @@ The hill after Chapter 3 is silent too, so the next voice the player hears is "H
 - Ch. 1: "If you ever get lost in there, stay where you are. I'll come and find you. Promise."
 - Ch. 2: "Hang on, have I told you about this floor already?"
 - Ch. 3: "'I didn't take it. I'd never take anything from you.' It made no difference." Then: "'Fine. I won't come back, then.' And I didn't." Then silence, for the longest walk in the game.
-- Ch. 4: "Hello. It's me. I didn't know if you'd want me to come." / "Ana? No, I'm not... Yes. All right. It's Ana. I'm here."
+- Ch. 4: "Hello. It's me. I didn't know if you'd want me to come." / "Did you just call me Ana? No, I'm not... Yes. All right. It's Ana. I'm here."
 - Ch. 5: "Somebody must have loved me an awful lot to build this."
 
 The lines in `KEEP` (`src/content/story.ts`) carry the story. They are never cut short: tips give way to them, and the balloon waits in the air until they are finished.
@@ -127,11 +135,11 @@ The lines in `KEEP` (`src/content/story.ts`) carry the story. They are never cut
 
 *Chapter 5. A tall figure with a lantern walks beside the player. Every Chapter 1 trap returns. Each time the floor drops, a hand catches them. The first time:*
 
-> **Wren:** Stop where you are. I've got you. I said I'd come.
+> **Wren:** I love this one. Go on, jump. I've got you.
 
 *The last room is the first room. The balloon waits at the far end. They reach the first step. It drops one inch.*
 
-*The small figure stops. Its shoulders shake. It is laughing.*
+*The small figure stops, and looks at the step. Then it throws its head back and laughs, a hand on its belly, tries to stop, laughs again, and wipes its eye. The camera comes close for this.*
 
 > **Wren:** Ha! Gets you every time, that one.
 
@@ -139,7 +147,7 @@ The lines in `KEEP` (`src/content/story.ts`) carry the story. They are never cut
 
 *The music stops. Only the clock. The string lights become a window. The tents become curtains. The coat fits now: an old man in a chair, a red balloon tied to its arm. On the wall above him, the crayon drawing from the very first moment of the game. Beside him, someone grown, holding his hand.*
 
-*Four moments from the game come back, one from each chapter, each with its line and now with Wren's name on it. The small figure is there first, as the player remembers it. Then it is the old man, and Wren is beside him, and always was. Then the room again.*
+*It gets dark outside while he talks, and the window becomes a mirror. In it is the carnival, faint, and the small figure as the player knows it: looking, falling, and then sitting still while somebody comes with a light. There is one light in the glass for each time the player fell. Nobody mentions it.*
 
 > **Tomas:** I was looking for someone.
 > **Tomas:** A little one. Red balloon.
@@ -149,26 +157,35 @@ The lines in `KEEP` (`src/content/story.ts`) carry the story. They are never cut
 >
 > **Tomas:** Did I ever find them?
 
-*A long pause. The clock.*
+*Wren's hand has been open all this time. The game waits. The player presses any arrow, or taps, and he reaches out. (After a while he does it by himself.)*
+
+*The clock stops. The glass moves as the lake did, and the reflection changes: the old showman, and a small child with a red balloon, hand in hand. The tune goes on from where it always broke off. On its last note:*
 
 > **Wren:** Every time.
 
-*He hums the first half of the tune, then loses it. Wren finishes it.*
+*He picks out the first half of the tune, low and slow, then loses it. Wren finishes it.*
 
 *Black.*
 
-> You went looking for Wren **214** times.
+> Tomas went looking for Wren **214** times.
+>
+> Every one of them was you.
 
-*It says "you", because the player was Tomas. Afterwards, "He forgot my name" is Wren speaking.*
+*First it says Tomas, so that nobody has to work out who is meant. Then it gives the number to the player. Afterwards, "He forgot my name" is Wren speaking.*
 
 *The number is the player's own. It stays on screen for a while, then counts down to 0.*
 
 *Morning. The same room, the same chair. The door opens.*
 
-> **Wren:** Good morning. I'm Wren.
-> **Wren:** Shall we go to the carnival?
+> **Wren:** Morning! I'm Wren.
+> **Tomas:** Do you know the one about the carnival?
+> **Wren:** You want the carnival one again? Go on, then. Budge up.
 
-*The first room. The balloon ahead. Control returns. The player takes one step, "Bittersweet" begins, and the lights go down.*
+*The last line is the first line of the game. The water has already shown who the player is, so this is what the ending still has to tell: it was never a child asking for a bedtime story, and he asks every day.*
+
+*The first room. The balloon ahead. Control returns. The player takes one step, and an accordion and a piano begin quietly. They fill out into a whole band for the parade. When the two of them come out of the last tent as they really are, only the piano is left.*
+
+*After the credits: "Made with love by NVEN". Then a page about what Tomas has, for players who may know somebody like him (`src/content/care.ts`).*
 
 > He forgot my name.
 > He never forgot to look for me.
@@ -179,7 +196,7 @@ The lines in `KEEP` (`src/content/story.ts`) carry the story. They are never cut
 
 > **Little Wren:** Again!
 
-If the total is 1, the line reads "1 time". Skipping rooms never changes the ending.
+If the total is 1, the lines read "1 time." and "That was you." If it is 0, "Tomas went looking for Wren." and "Every step of it was you." Skipping rooms never changes the ending.
 
 **Second playthrough:** captions show who is speaking.
 

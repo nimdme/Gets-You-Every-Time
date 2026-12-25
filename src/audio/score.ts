@@ -88,3 +88,55 @@ export function returning(): Note[] {
     ...Array.from({ length: 12 }, (_, i) => i + 4).flatMap((bar) => chordAt(5, bar).map((midi): Note => ({ at: bar * 3, len: 3, midi, voice: 'strings', gain: 0.04 }))),
   ];
 }
+
+/** What plays over the credits: the song "Home Was You", or our own waltz as a party. See `Audio.creditsMusic`. */
+export const CREDITS_MUSIC = 'song' as 'song' | 'waltz';
+/** Seconds for each beat of the parade. */
+export const PARADE = 0.42;
+/**
+ * The whole carnival plays the tune together. It starts as one music box, and every
+ * chapter's instruments join in. `size` runs from 0 (alone) to 4 (everybody).
+ */
+export function parade(size: number): Note[] {
+  const out: Note[] = [], add = (voice: Voice, at: number, len: number, midi: number, gain: number, tune = false) => out.push({ voice, at, len, midi, gain, ...(tune ? { tune } : {}) });
+  for (let bar = 0; bar < 16; bar++) {
+    const b = bar * 3, [root, third, fifth] = chordAt(1, bar);
+    if (size >= 1) { add('piano', b, 2.4, root - 12, 0.12); for (const k of [1, 2]) for (const m of [third, fifth]) add('pizz', b + k, 0.4, m + 12, 0.09); }
+    if (size >= 2) { add('pizz', b, 0.5, root, 0.24); if (bar % 4 === 3) add('pizz', b + 2.5, 0.3, fifth, 0.14); }
+    if (size >= 3) { add('organ', b, 0.8, root, 0.08); for (const k of [1, 2]) for (const m of [third, fifth]) add('organ', b + k, 0.3, m + 12, 0.028); }
+    if (size >= 4) { for (const m of [root, third, fifth]) add('strings', b, 3, m + 12, 0.035); [root, third, fifth].forEach((m, k) => add('box', b + k + 0.5, 0.5, m + 36, 0.045)); }
+  }
+  for (const [at, midi, len] of TUNE) {
+    add('box', at, len, midi, size > 2 ? 0.2 : 0.28, true);
+    if (size >= 2) add('toy', at, len, midi, 0.14, true);
+    if (size >= 3) add('piano', at, len, midi - 12, 0.13, true);
+    if (size >= 4) add('strings', at, len, midi, 0.07, true);
+  }
+  return out;
+}
+
+export type Phrase = 'look' | 'fall' | 'promise' | 'truth' | 'his' | 'wrens' | 'again';
+const song = (from: number, to: number, voice: Voice, gain: number, by = 0): Note[] => TUNE.filter(([at]) => at >= from && at < to).map(([at, midi, len]) => ({ at: at - from, len, midi: midi + by, voice, gain, tune: true }));
+const under = (at: number, len: number, notes: number[], gain: number): Note[] => notes.map((midi) => ({ at, len, midi, voice: 'strings', gain }));
+/**
+ * SPOILERS. The last scene, in short phrases that start with the pictures they belong to, so sound
+ * and picture cannot drift apart. The tune breaks off three times. It is only finished when they touch.
+ */
+export const LAST: Record<Phrase, { pace: number; notes: Note[] }> = {
+  look: { pace: 0.66, notes: [...song(0, 5, 'piano', 0.2), ...under(0, 6, [48, 55], 0.035)] },
+  fall: { pace: 0.72, notes: [...under(0, 4, [57, 60, 64], 0.035), ...under(4, 5, [53, 57, 60], 0.035), ...([[1, 76, 2], [3, 72, 1], [4, 69, 4]] as const).map(([at, midi, len]): Note => ({ at, midi, len, voice: 'piano', gain: 0.16, tune: true }))] },
+  // It stops on the note before home.
+  promise: { pace: 0.7, notes: [...song(36, 41, 'piano', 0.2), ...under(0, 3, [53, 57, 60], 0.035), ...under(3, 6, [55, 59, 62], 0.035)] },
+  // It goes on from where it always broke off, and comes home as Wren answers.
+  truth: { pace: 0.5, notes: [
+    ...song(24, 48, 'piano', 0.27), ...song(24, 48, 'box', 0.1), ...song(24, 48, 'strings', 0.05),
+    ...Array.from({ length: 6 }, (_, i) => [...under(i * 3, 3, chordAt(5, i + 8), 0.03 + i * 0.006), { at: i * 3, len: 2.6, midi: chordAt(5, i + 8)[0] - 12, voice: 'piano' as const, gain: 0.13 }]).flat(),
+    ...under(18, 9, [48, 55, 64, 72], 0.045), { at: 18, len: 8, midi: 36, voice: 'piano', gain: 0.14 },
+    ...[84, 88, 91].map((midi, i): Note => ({ at: 20 + i, len: 4, midi, voice: 'box', gain: 0.09 })),
+  ] },
+  // His hand remembers it, low and slow, as far as the second line. Then it is gone.
+  his: { pace: 0.7, notes: song(0, 15, 'piano', 0.26, -24) },
+  // Wren picks it up where he left off.
+  wrens: { pace: 0.64, notes: [...song(12, 24, 'piano', 0.24), ...[4, 5, 6].flatMap((bar, i) => under(i * 3, 3, chordAt(5, bar), 0.035)), ...under(9, 6, [48, 55, 64], 0.04)] },
+  again: { pace: 0.5, notes: song(0, 5, 'box', 0.24) },
+};

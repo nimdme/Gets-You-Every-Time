@@ -25,18 +25,18 @@ export const goodWords: RoomDef = {
   traps: [{ when: { enter: { x: 53, y: 5, w: 5, h: 6 } }, actions: [{ do: 'say', line: 'home.new', wait: true }] }],
 };
 
-/** The lake again. The water still shows what is really there: the small one is tall, and the tall one is small. */
+/** The lake again. On the jetty the water goes still and shows what is really there: the small one is an old man, and the tall one is a child. */
 export const whoIsThat: RoomDef = {
   id: 'who-is-that', chapter: 5, companion: true, water: 14, height: 23,
   map: build(64, 23, [
-    [2, 11, 1, 'P'], [0, 12, 7, '#', 11], [10, 12, 3, 'a'], [16, 11, 3, 'b'], [22, 12, 3, 'c'], [28, 12, 8, '#', 11],
-    [39, 12, 3, 's'], [51, 12, 13, '#', 11], [60, 11, 1, 'B'],
+    [2, 11, 1, 'P'], [0, 12, 7, '#', 11], [9, 12, 3, 'a'], [14, 11, 3, 'b'], [19, 12, 3, 'c'], [24, 13, 15, 'j'],
+    [41, 12, 3, 's'], [51, 12, 13, '#', 11], [60, 11, 1, 'B'],
   ]),
   looks: { s: 'boat' },
-  loops: [{ block: 's', dx: 7, dy: 0, secs: 6, arc: 0.7 }],
-  benches: [{ x: 32, y: 11 }],
+  loops: [{ block: 's', dx: 6, dy: 0, secs: 6, arc: 0.7 }],
+  stillWater: [26, 38],
   opening: { 0: 'home.water' },
-  traps: [{ when: { enter: { x: 30, y: 6, w: 5, h: 6 } }, actions: [{ do: 'say', line: 'home.who', wait: true }] }],
+  traps: [],
 };
 
 /** One slow turn of the big wheel, together. */
@@ -56,5 +56,5 @@ export const lastStep: RoomDef = {
   id: 'last-step', chapter: 5, companion: true, noGlide: true,
   map: build(32, 18, [[2, 13, 1, 'P'], [0, 14, 13, '#', 4], [13, 14, 6, 'a', 4], [19, 14, 13, '#', 4], [29, 13, 1, 'B']]),
   opening: { 0: 'last.step' },
-  traps: [{ when: { landOn: 'a' }, actions: [{ do: 'move', block: 'a', dx: 0, dy: 0.34, secs: 0.12, delay: 0.25 }, { do: 'finish', delay: 0.5 }] }],
+  traps: [{ when: { landOn: 'a' }, actions: [{ do: 'stay', block: 'a' }, { do: 'move', block: 'a', dx: 0, dy: 0.34, secs: 0.12, delay: 0.25 }, { do: 'finish', delay: 0.5 }] }],
 };

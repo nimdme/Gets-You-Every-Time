@@ -1,13 +1,11 @@
 import type Phaser from 'phaser';
-import { RES } from '../art/textures.ts';
+import { CREDITS_MUSIC } from '../audio/score.ts';
+import { HOPS, RES } from '../art/textures.ts';
 import { build, TILE } from '../core/room.ts';
 import type { RoomDef } from '../core/types.ts';
 import { BESIDE } from './Companion.ts';
 import { Film, ramp } from './Film.ts';
 import type { RoomScene } from './RoomScene.ts';
-
-/** Shown as "A game by ..." when it is filled in. */
-const CREATOR = '';
 
 const SPEED = 84, GROUND = 14 * TILE, TILES = 420;
 const PATH: RoomDef = { id: 'again-tomorrow', chapter: 1, map: build(TILES, 18, [[4, 13, 1, 'P'], [0, 14, TILES, '#', 4], [TILES - 1, 0, 1, 'B']]), traps: [] };
@@ -15,22 +13,23 @@ const PATH: RoomDef = { id: 'again-tomorrow', chapter: 1, map: build(TILES, 18, 
 const SAID = 4, ANSWER = 9.5, DAWN = 18;
 
 type Act = 'title' | 'floor' | 'ducks' | 'admiral' | 'glove' | 'bell' | 'wheel' | 'music' | 'plain';
-interface Stop { act: Act; head: string; sub?: string; room?: number }
+/** `size` is how many play along: see `parade` in score.ts. */
+interface Stop { act: Act; head: string; sub?: string; room?: number; size?: number }
 /** Roadside attractions, in the order they are passed. The jokes stop before the last two. */
 const STOPS: Stop[] = [
-  { act: 'title', head: 'Visiting Hours', room: 700 },
-  { act: 'floor', head: 'The Floor', sub: 'did its best' },
-  { act: 'ducks', head: 'The Ducks', sub: 'two of them can say quack' },
+  { act: 'title', head: 'Gets You Every Time', room: 760 },
+  { act: 'floor', head: 'The Floor', sub: 'did its best', size: 2 },
+  { act: 'ducks', head: 'The Ducks', sub: 'two of them can say quack', size: 3 },
   { act: 'admiral', head: 'The Admiral', sub: 'worked for toast' },
-  { act: 'glove', head: 'The Glove', sub: 'would like to say sorry' },
+  { act: 'glove', head: 'The Glove', sub: 'would like to say sorry', size: 4 },
   { act: 'bell', head: 'The Bell', sub: 'there was a magnet in his shoe' },
   { act: 'wheel', head: 'The Big Wheel', sub: 'also known as the moon' },
-  // The licence asks for this wording. Do not shorten it.
-  { act: 'music', head: '"Bittersweet"', sub: 'Kevin MacLeod (incompetech.com)\nLicensed under Creative Commons: By Attribution 4.0\nhttp://creativecommons.org/licenses/by/4.0/', room: 720 },
-  ...(CREATOR ? [{ act: 'plain' as const, head: CREATOR, sub: 'made this' }] : []),
-  { act: 'plain', head: 'And you', sub: 'If this is your life at the moment, you are not on your own.\nA dementia charity near you can help.', room: 720 },
-  { act: 'plain', head: 'Tomas', sub: 'who never stopped looking' },
-  { act: 'plain', head: 'Wren', sub: 'who kept coming back' },
+  CREDITS_MUSIC === 'waltz' ? { act: 'music', head: 'The Waltz', sub: 'Mum still sings it. Badly.' }
+  // The licence asks for this wording, and for saying that it was changed. Do not shorten it.
+  : { act: 'music', head: '"Home Was You"', sub: 'by Scott Buckley, released under CC-BY 4.0\nwww.scottbuckley.com.au\n(shortened for this walk)', room: 720 },
+  { act: 'plain', head: 'And you', sub: 'If you have a Tomas of your own, you are not alone.\nA dementia charity near you can help.', room: 720, size: 2 },
+  { act: 'plain', head: 'Tomas', sub: 'who never stopped looking', size: 1 },
+  { act: 'plain', head: 'Wren', sub: 'who kept coming back', size: 1 },
 ];
 
 const clamp = (v: number) => Math.max(0, Math.min(1, v));
@@ -59,15 +58,16 @@ export function credits(s: RoomScene, finished: () => void): void {
   // Behind this tent they become who they really are.
   const TENT = px + 330, END = TENT + 520;
   put(s.add.image(TENT, GROUND + 4, 'ch1.tent.near').setOrigin(0.5, 1).setScale(1.25 / RES).setDepth(30));
-  const old = put(s.add.image(0, 0, 'old.idle').setOrigin(0.5, 106 / 112).setScale(0.84 / RES).setDepth(10).setVisible(false));
-  const kid = put(s.add.image(0, 0, 'kid').setOrigin(0.5, 126 / 130).setScale(0.84 / RES).setDepth(11).setVisible(false));
-  const hands = put(s.add.graphics().setDepth(12));
+  // They face each other in the drawing, with him on the right, so here it is turned round.
+  const SIZE = 0.8, pair = put(s.add.image(0, 0, 'pair').setOrigin(0.5, 130 / 134).setScale(-SIZE / RES, SIZE / RES).setDepth(10).setVisible(false));
+  const theirs = put(s.add.image(0, 0, 'home.balloon').setOrigin(0.5, 44 / 50).setScale(0.75 / RES).setDepth(11).setVisible(false)), string = put(s.add.graphics().setDepth(10));
 
   const once = (q: Live, name: string, when: boolean, run: () => void) => { if (when && !q.done.has(name)) { q.done.add(name); run(); } };
   const image = (q: Live, x: number, top: number, key: string, depth = 4) => { const o = put(s.add.image(x, top, key).setScale(1 / RES).setDepth(depth)); q.props.push(o); return o; };
 
   function open(q: Live): void {
     q.since = 0;
+    if (q.size !== undefined) audio.party = q.size; else if (q.act === 'title') audio.party = 1;
     const size = q.act === 'title' ? 74 : 46, top = q.act === 'title' ? 190 : 168;
     const parts = [...q.head].map((ch) => put(s.add.text(0, 0, ch, { fontFamily: 'Rye, Georgia, serif', fontSize: `${size}px`, color: '#fff3dc', stroke: '#1f1429', strokeThickness: 7, resolution: RES }).setOrigin(0.5).setDepth(6).setAlpha(0)));
     const wide = parts.map((o) => (o.text === ' ' ? size * 0.35 : o.width - 7)), total = wide.reduce((a, b) => a + b, 0);
@@ -156,7 +156,7 @@ export function credits(s: RoomScene, finished: () => void): void {
   let going = -1, rockets = 0, spoke = 0, ended = -1, gone = false;
   s.film = new Film(900, [{ at: 2.5, run: () => s.host.hint('Take a step') }], (t, secs) => {
     const input = s.script ? { right: true } : s.host.controls.read();
-    if (going < 0 && t > 1 && (input.right || t > 20)) { going = t; s.host.hint(''); audio.setMood('record'); }
+    if (going < 0 && t > 1 && (input.right || t > 20)) { going = t; s.film!.steps = false; s.host.hint(''); audio.party = 0; audio.creditsMusic(); }
     const w = going < 0 ? 0 : t - going, x = from + w * SPEED, walking = w > 0;
 
     // One sentence, with a breath in the middle.
@@ -179,20 +179,25 @@ export function credits(s: RoomScene, finished: () => void): void {
       s.pal.toward(x - BESIDE, y, secs, 8);
       s.pal.update(secs, t, calm, 1);
     } else {
-      if (!gone) { gone = true; s.hero.setVisible(false); s.pal.show(false); old.setVisible(true); kid.setVisible(true); }
+      if (!gone) { gone = true; s.hero.setVisible(false); s.pal.show(false); pair.setVisible(true); theirs.setVisible(true); }
       // They wait a moment at the end of the path. Then, of course, they go round again.
       const wait = Math.max(0, Math.min(late, 5)), ox = x - 24 - wait * SPEED + Math.max(0, late - 5) * 60, still = late > 0 && late < 5;
-      const glee = late > 1.6 && late < 4.4, hop = calm ? 0 : still ? (glee ? Math.abs(Math.sin(t * 9)) * 17 : 0) : Math.abs(Math.sin(t * 6.4)) * 8;
-      const shake = still && late > 2.2 && !calm ? Math.sin(t * 24) * 0.9 : 0;
-      old.setTexture(still ? 'old.idle' : `old.walk${Math.floor(ox / 7.4) % 10}`).setPosition(ox, y + 1 + shake);
-      kid.setPosition(ox + 40, y + 1 - hop).setRotation(calm ? 0 : Math.sin(t * 6.4) * 0.05);
-      hands.clear().lineStyle(6, 0x2b1c39).lineBetween(ox + 5, y - 56, ox + 27, y - 27 - hop * 0.6).fillStyle(0xe2bfa2).fillCircle(ox + 28, y - 26 - hop * 0.6, 3);
+      const glee = still && late > 1.6 && late < 4.4 && !calm, hop = glee ? Math.round(Math.abs(Math.sin(t * 9)) * HOPS) : 0;
+      const shake = still && late > 2.2 && !calm ? Math.sin(t * 24) * 0.9 : 0, cx = ox + 22;
+      pair.setTexture(still ? (hop ? `pair.hop${hop}` : 'pair') : `pair.walk${Math.floor(ox / 7.4) % 10}`).setPosition(cx, y + 1 + shake);
+      // One string, from the child's hand to the knot.
+      const hx = cx + 46 * SIZE, hy = y + 1 - (50 + hop * 2.5) * SIZE, sway = calm ? 0 : Math.sin(t * 1.3) * 5;
+      theirs.setPosition(hx + 5 + sway - (still ? 0 : 5), hy - 36).setAngle(sway);
+      string.clear().lineStyle(1.3, 0xfff0d7, 0.9).beginPath().moveTo(theirs.x, theirs.y);
+      for (let i = 1; i <= 8; i++) { const k = i / 8; string.lineTo(theirs.x + (hx - theirs.x) * k - Math.sin(k * Math.PI) * 3, theirs.y + (hy - theirs.y) * k); }
+      string.strokePath();
     }
-    if (spoke === 4 && late > 1.6) { spoke = 5; captions.say('end.last'); audio.play('pop'); if (!calm) s.fx.confetti(kid.x + 14, y - 100, 18); }
-    if (spoke === 5 && late > 6) { spoke = 6; audio.endRecord(9); }
-    if (spoke === 6 && late > 11.8) { spoke = 7; s.host.words('Thank you for playing.'); }
-    if (spoke === 7 && late > 15.5) { spoke = 8; s.host.words(); }
-    if (late > 17) { s.film!.skip(); return; }
+    if (spoke === 4 && late > 1.6) { spoke = 5; captions.say('end.last'); audio.play('pop'); audio.party = 4; if (!calm) s.fx.confetti(theirs.x, theirs.y - 20, 18); }
+    if (spoke === 5 && late > 11.8) { spoke = 6; s.host.words('Thank you for playing.'); }
+    if (spoke === 6 && late > 15.8) { spoke = 7; s.host.words(); }
+    if (spoke === 7 && late > 17.2) { spoke = 8; s.host.words('Made with love by', s.host.maker); }
+    if (spoke === 8 && late > 22) { spoke = 9; s.host.words(); }
+    if (late > 23.5) { s.film!.skip(); return; }
 
     for (const q of stops) {
       if (q.since === -1 && x > q.x - 470 && w > DAWN - 0.5) open(q);
@@ -207,7 +212,7 @@ export function credits(s: RoomScene, finished: () => void): void {
     // It stays just ahead of them, until he finds who it belongs to.
     const bx = x + 270, near = ramp(x, TENT - 330, TENT - 60), by = y - 112 + (calm ? 0 : Math.sin(t * 1.6) * 7);
     s.balloon.setVisible(!inside).setPosition(bx + (TENT - bx) * near, by).setScale(1 / RES).setAlpha(1);
-    s.glow.setVisible(true).setPosition(inside ? kid.x + 12 : s.balloon.x, inside ? y - 86 : by).setAlpha(0.8);
+    s.glow.setVisible(true).setPosition(inside ? theirs.x : s.balloon.x, inside ? theirs.y - 18 : by).setAlpha(0.8);
   }, () => {
     s.film = null;
     s.backdrop.wrap = false;
@@ -216,4 +221,5 @@ export function credits(s: RoomScene, finished: () => void): void {
     finished();
   });
   s.film.locked = true;
+  s.film.steps = true;
 }

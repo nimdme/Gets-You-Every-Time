@@ -1,6 +1,28 @@
+# Installed and built
 node_modules/
 dist/
+*.tsbuildinfo
+
+# Tests
 test-results/
 playwright-report/
+blob-report/
+coverage/
+
+# Hosting tools
+.wrangler/
+.cloudflare/
+
+# Secrets and personal settings
+.env
+.env.*
+!.env.example
+.dev.vars*
 *.local
+
+# Logs, editors and systems
+*.log
+.idea/
+*.swp
 .DS_Store
+Thumbs.db

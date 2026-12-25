@@ -1,5 +1,6 @@
 import { expect, it } from 'vitest';
-import { arrange, BEATS, chordAt, PACE, returning, shade, TUNE, type Note } from '../../src/audio/score.ts';
+import { readFileSync } from 'node:fs';
+import { arrange, BEATS, chordAt, LAST, PACE, parade, returning, shade, TUNE, type Note } from '../../src/audio/score.ts';
 
 const SCALE: Record<number, number[]> = { 1: [0, 2, 4, 5, 7, 9, 11], 2: [0, 2, 4, 5, 7, 9, 11], 3: [0, 2, 3, 5, 7, 8, 11], 4: [0, 2, 4, 5, 7, 9, 11], 5: [0, 2, 4, 5, 7, 9, 11] };
 const all = [1, 2, 3, 4, 5].flatMap((c) => [0, 1].map((pass) => [c, pass, arrange(c, pass)] as const));
@@ -30,4 +31,15 @@ it('forgets the tune chapter by chapter, and gives it all back', () => {
   expect(returning().filter((n: Note) => n.tune)).toHaveLength(TUNE.length);
   expect(shade(3, 76)).toBe(75);
   expect(PACE[4]).toBeGreaterThan(PACE[1]!);
+});
+it('keeps the last scene and the parade in key, and finishes the tune only when they touch', () => {
+  for (const n of [...Object.values(LAST).flatMap((l) => l.notes), ...[0, 1, 2, 3, 4].flatMap(parade)]) { expect(SCALE[1]).toContain(n.midi % 12); expect(n.len > 0 && n.gain > 0).toBe(true); }
+  const last = (name: keyof typeof LAST) => LAST[name].notes.filter((n) => n.tune).sort((a, b) => a.at - b.at).at(-1)!.midi % 12;
+  for (const name of ['promise', 'his'] as const) expect(last(name), name).not.toBe(0);
+  for (const name of ['truth', 'wrens'] as const) expect(last(name), name).toBe(0);
+  for (let size = 1; size < 5; size++) expect(parade(size).length).toBeGreaterThan(parade(size - 1).length);
+});
+it('credits the song exactly as its licence asks', () => {
+  const words = /by Scott Buckley,? released under CC-BY 4\.0(\\n|\. )www\.scottbuckley\.com\.au/;
+  for (const file of ['src/scenes/Credits.ts', 'README.md']) { expect(readFileSync(file, 'utf8')).toMatch(words); expect(readFileSync(file, 'utf8')).toMatch(/"Home Was You"/); }
 });

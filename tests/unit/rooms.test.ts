@@ -67,7 +67,7 @@ it('uses every line somewhere, and never writes the same one twice', () => {
   // The ending repeats the first joke on purpose.
   const lines = Object.entries(LINES).filter(([id]) => !id.startsWith('end.'));
   expect(new Set(lines.map(([, l]) => l.text)).size).toBe(lines.length);
-  const code = ['Intro', 'Interlude', 'Ending', 'Credits', 'RoomScene'].map((f) => readFileSync(`src/scenes/${f}.ts`, 'utf8')).join() + JSON.stringify(ROOMS) + [...FALL_LINES, ...IDLE_LINES, ...TUMBLE_LINES].map((l) => `'${l}'`);
+  const code = ['Intro', 'Interlude', 'Ending', 'Credits', 'Reflection', 'RoomScene'].map((f) => readFileSync(`src/scenes/${f}.ts`, 'utf8')).join() + JSON.stringify(ROOMS) + [...FALL_LINES, ...IDLE_LINES, ...TUMBLE_LINES].map((l) => `'${l}'`);
   for (const id of Object.keys(LINES)) expect(code.includes(`'${id}'`) || code.includes(`"${id}"`), id).toBe(true);
 });
 

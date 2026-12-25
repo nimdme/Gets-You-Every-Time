@@ -29,7 +29,7 @@ export const again: RoomDef = {
   ),
   springs: ['k'],
   benches: [{ x: 29, y: 13 }],
-  signs: [{ id: 'whale', x: 34.5, y: 11.2, text: 'FERRIS WHEEL →' }],
+  signs: [{ id: 'tickets', x: 5.4, y: 11.2, text: 'TICKETS: ASK ANA' }, { id: 'whale', x: 34.5, y: 11.2, text: 'FERRIS WHEEL →' }],
   traps: [
     { when: { enter: { x: 14, y: 6, w: 3, h: 8 } }, attempts: { max: 0 }, actions: [{ do: 'say', line: 'mid.again', wait: true }] },
     { when: { landOn: 'c' }, actions: [{ do: 'drop', block: 'c', delay: 0.3 }] },

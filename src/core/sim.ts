@@ -20,6 +20,8 @@ const STEADY = 135;
 const DECOY = { w: 32, h: 38, vy: -560, back: 150 };
 /** Only the latest falls leave a light, so rooms never fill up. */
 export const MAX_LANTERNS = 3;
+/** Ticks spent dangling before a caught player is pulled up. */
+export const HANG = 26;
 const BALLOON = { w: 26, h: 34 };
 
 export interface Block {
@@ -36,6 +38,8 @@ interface Player {
   safeY: number; lostX: number;
   /** Last place the player stood on something fixed. */
   standX: number; standY: number;
+  /** The last still platform they stood on since then. A companion sets them back there. */
+  perch: string | null; perchX: number;
   /** Ticks spent without moving. */
   still: number;
 }
@@ -63,8 +67,10 @@ export interface State {
   /** Tick at which a repeating trap may fire again. */
   rearm: number[];
   /** While the player is being caught and set back on their feet. */
-  rescue: null | { t: number; n: number; x: number; y: number };
+  rescue: null | { t: number; n: number; x: number; y: number; tx: number; ty: number };
   pending: { at: number; action: Action }[];
+  /** The block the player has been told to stay on. Nothing they press counts any more. */
+  stay: string | null;
   status: 'playing' | 'fallen' | 'done';
 }
 
@@ -105,7 +111,7 @@ export class Sim {
       player: {
         x: start.x * TILE + (TILE - PLAYER.w) / 2, y: (start.y + 1) * TILE - PLAYER.h,
         vx: 0, vy: 0, grounded: true, on: null, facing: 1, coyote: 0, buffer: 0, jumping: false, held: false, lock: 0,
-        gliding: false, safeY: (start.y + 1) * TILE, lostX: start.x * TILE, standX: start.x * TILE, standY: (start.y + 1) * TILE, still: 0,
+        gliding: false, safeY: (start.y + 1) * TILE, lostX: start.x * TILE, standX: start.x * TILE, standY: (start.y + 1) * TILE, perch: null, perchX: 0, still: 0,
       },
       blocks: [...room.blocks.map((b) => block(b, false)), ...(def.props ?? []).map((p) => block(p, true))],
       balloon: { x: room.balloon.x * TILE + 2, y: room.balloon.y * TILE - 8, tween: null },
@@ -116,6 +122,7 @@ export class Sim {
       rearm: def.traps.map(() => 0),
       rescue: null,
       pending: [],
+      stay: null,
       status: 'playing',
     };
     this.loops = (def.loops ?? []).map((l) => {
@@ -137,7 +144,8 @@ export class Sim {
     this.blinkBlocks();
     for (const b of s.blocks) this.moveBlock(b);
     if (s.rescue) { this.carry(); this.moveBalloon(); return; }
-    this.movePlayer(input);
+    this.movePlayer(s.stay ? { left: false, right: false, jump: false } : input);
+    if (s.stay) this.keepOn(s.stay);
     if (this.def.endless) this.wrapAround();
     if (this.state.player.y + PLAYER.h <= this.state.player.safeY + 4) this.state.player.lostX = this.state.player.x;
     this.touchLights();
@@ -145,9 +153,12 @@ export class Sim {
     this.moveBalloon();
 
     const p = s.player;
-    const drop = this.def.companion ? 2.6 : this.net && this.def.climb ? 7 : Infinity;
-    if (p.y + PLAYER.h > p.standY + drop * TILE && s.status === 'playing') {
-      s.rescue = { t: 0, n: 54, x: p.x, y: p.y };
+    const perch = this.def.companion ? s.blocks.find((b) => b.id === p.perch && b.solid && !b.dropping) : undefined;
+    const drop = this.def.companion ? (perch ? 3.2 : 2.6) : this.net && this.def.climb ? 7 : Infinity, floor = perch?.y ?? p.standY;
+    if (p.y + PLAYER.h > floor + drop * TILE && s.status === 'playing') {
+      const tx = perch ? Math.max(perch.x + 14, Math.min(p.perchX, perch.x + perch.w - PLAYER.w - 14)) : this.inland(p.standX, p.standY), ty = floor - PLAYER.h;
+      // A longer way back takes a little longer.
+      s.rescue = { t: 0, n: 68 + Math.min(40, Math.round(Math.hypot(tx - p.x, ty - p.y) / 9)), x: p.x, y: p.y, tx, ty };
       this.events.push({ type: 'caught' });
       return;
     }
@@ -161,15 +172,31 @@ export class Sim {
     }
   }
 
+  /** Stops the player from sliding off the block they should stay on. */
+  private keepOn(id: string): void {
+    const p = this.state.player, b = this.state.blocks.find((x) => x.id === id)!, x = Math.max(b.x + 2, Math.min(p.x, b.x + b.w - PLAYER.w - 2));
+    if (x !== p.x) { p.x = x; p.vx = 0; }
+  }
   /** A hand takes hold and lifts the player back to where they last stood. */
   private carry(): void {
     const s = this.state, r = s.rescue!, p = s.player;
     r.t++;
-    const k = ease(Math.max(0, (r.t - 12) / (r.n - 12)));
-    p.x = r.x + (p.standX - r.x) * k;
-    p.y = r.y + (p.standY - PLAYER.h - 2 - r.y) * k - Math.sin(k * Math.PI) * 14;
+    // He dangles for a moment, comes up past the edge, and only then is swung in over the ground.
+    const k = Math.max(0, (r.t - HANG) / (r.n - HANG)), up = ease(Math.min(1, k / 0.62)), over = ease(Math.max(0, (k - 0.4) / 0.6)), down = ease(Math.max(0, (k - 0.72) / 0.28));
+    p.x = r.x + (r.tx - r.x) * over;
+    p.y = r.y + (r.ty - 20 - r.y) * up + 18 * down;
     Object.assign(p, { vx: 0, vy: 0, gliding: false, grounded: false, on: null, still: 0 });
-    if (r.t >= r.n) { s.rescue = null; p.safeY = p.standY; }
+    if (r.t >= r.n) { s.rescue = null; p.safeY = r.ty + PLAYER.h; }
+  }
+  /** The nearest spot with solid ground on both sides, so nobody is set down on the very edge. */
+  private inland(x: number, foot: number): number {
+    const row = this.room.solid[Math.round(foot / TILE)], above = this.room.solid[Math.round(foot / TILE) - 1];
+    for (let by = 0; by <= 48; by += 4) for (const at of [x - by, x + by]) {
+      let ok = at >= 0;
+      for (let c = Math.floor((at - 18) / TILE); c <= Math.floor((at + PLAYER.w + 18) / TILE); c++) ok &&= !!row?.[c] && !above?.[c];
+      if (ok) return at;
+    }
+    return x;
   }
   /** The place repeats every 32 tiles, so walking on arrives where it began. */
   private wrapAround(): void {
@@ -349,7 +376,8 @@ export class Sim {
         const fell = (hit.y - p.safeY) / TILE;
         if (!wasGrounded && this.def.climb && fell > 9) this.events.push({ type: 'tumble', tiles: fell });
         p.safeY = hit.y;
-        if (hit.id === null) { p.standX = Math.max(hit.x - PLAYER.w / 2, Math.min(p.x, hit.x + TILE - PLAYER.w / 2)); p.standY = hit.y; }
+        if (hit.id === null) { p.standX = Math.max(hit.x - PLAYER.w / 2, Math.min(p.x, hit.x + TILE - PLAYER.w / 2)); p.standY = hit.y; p.perch = null; }
+        else if (this.def.companion && !this.pathAt(hit as Block, 0) && !(hit as Block).tween) { p.perch = hit.id; p.perchX = p.x; }
         if (!wasGrounded) this.events.push({ type: 'land', speed });
       } else p.y = hit.y + hit.h;
       p.vy = 0;
@@ -409,7 +437,11 @@ export class Sim {
       }
       case 'show': b!.visible = true; b!.solid = !b!.ghost; break;
       case 'hide': b!.visible = false; b!.solid = false; break;
-      case 'finish': s.status = 'done'; this.events.push({ type: 'done' }); break;
+      case 'stay': s.stay = a.block; s.player.buffer = 0; break;
+      case 'finish':
+        // Nobody should be left hanging in the air for the scene that follows.
+        if (!s.player.grounded) { s.pending.push({ at: s.tick + 1, action: a }); break; }
+        s.status = 'done'; this.events.push({ type: 'done' }); break;
       case 'spring':
         if (s.player.on === a.block) { s.player.vy = a.vy; s.player.grounded = false; s.player.on = null; s.player.coyote = 0; s.player.jumping = false; }
         this.events.push({ type: 'spring', block: a.block });

@@ -1,10 +1,10 @@
 import Phaser from 'phaser';
-import { makeTextures, PAPER, RES, seeded } from '../art/textures.ts';
+import { HOPS, makeTextures, PAIR, PAPER, RES, seeded, TALL, WALK_FRAMES } from '../art/textures.ts';
 import { ODDITIES } from '../content/oddities.ts';
 import { FALL_LINES, IDLE_LINES, LATE_FALL_LINES, TUMBLE_LINES, type LineId } from '../content/story.ts';
 import { ROOMS } from '../content/rooms/index.ts';
 import { TILE } from '../core/room.ts';
-import { DT, MOVE, PLAYER, Sim, type Block, type SimEvent } from '../core/sim.ts';
+import { DT, HANG, MOVE, PLAYER, Sim, type Block, type SimEvent } from '../core/sim.ts';
 import type { Input, Point, RoomDef } from '../core/types.ts';
 import { PALETTES } from '../art/palettes.ts';
 import type { Game } from '../game.ts';
@@ -13,11 +13,16 @@ import { BESIDE, Companion } from './Companion.ts';
 import { Effects } from './Effects.ts';
 import { type Film, ramp } from './Film.ts';
 import { Hero, type HeroLook } from './Hero.ts';
+import { Tunnel } from './Tunnel.ts';
+import { build } from '../core/room.ts';
 import { ending, found } from './Ending.ts';
 import { interlude } from './Interlude.ts';
+import { bothOverStillWater, reachesStillWater, reflection } from './Reflection.ts';
 import { intro } from './Intro.ts';
 import { Weather } from './Weather.ts';
 
+/** The scenery behind the title. Nobody is in it. */
+const TITLE: Omit<RoomDef, 'chapter'> = { id: 'title', map: build(64, 18, [[2, 13, 1, 'P'], [0, 14, 64, '#', 4], [62, 13, 1, 'B']]), traps: [] };
 export type Mode = 'title' | 'film' | 'arrive' | 'play' | 'falling' | 'leaving';
 const RESPAWN = 0.34;
 const ARRIVE = 1.5;
@@ -98,6 +103,19 @@ export class RoomScene extends Phaser.Scene {
   private balloonLift = 0;
   /** How long he has waited on the balloon's string for a line to end. */
   private hung = 0;
+  /** In still water: how smooth it is, how much of the truth it shows, and which frame of a hop the child is in. */
+  still = 0;
+  truth = 0;
+  kidHop = 0;
+  /** He has come to the still water. The controls rest until the two of them stand there together. */
+  private awaited = false;
+  private mirrorOld!: Phaser.GameObjects.Image;
+  private mirrorKid!: Phaser.GameObjects.Image;
+  private mirrorLight!: Phaser.GameObjects.Image;
+  private tunnel: Tunnel | null = null;
+  /** A room has been built but not drawn yet. */
+  private fresh = false;
+  private titleAt = 0;
   /** True on the hill and the road, where there is no balloon to catch. */
   staged = false;
 
@@ -110,6 +128,9 @@ export class RoomScene extends Phaser.Scene {
     this.mirrorHero = this.add.image(0, 0, 'player.idle').setOrigin(0.5, 58 / 62).setDepth(0.8).setVisible(false);
     this.mirrorBalloon = this.add.image(0, 0, 'balloon').setOrigin(0.5, 0.23).setDepth(0.8).setVisible(false);
     this.mirrorPal = this.add.image(0, 0, 'kid').setOrigin(0.5, 126 / 130).setDepth(0.8).setVisible(false);
+    this.mirrorLight = this.add.image(0, 0, 'glow').setDepth(0.7).setVisible(false);
+    this.mirrorKid = this.add.image(0, 0, 'true.kid').setDepth(0.82).setVisible(false);
+    this.mirrorOld = this.add.image(0, 0, 'true.old').setDepth(0.81).setVisible(false);
     this.fx = new Effects(this);
     this.pal = new Companion(this);
     this.weather = new Weather(this);
@@ -267,6 +288,10 @@ export class RoomScene extends Phaser.Scene {
     this.travel = 0;
     this.windy = false;
     this.palLight = 150;
+    this.awaited = false;
+    this.still = this.truth = this.kidHop = 0;
+    this.cameras.main.setRotation(0);
+    for (const o of [this.mirrorOld, this.mirrorKid, this.mirrorLight]) o.setVisible(false);
     this.mirrorPal.setVisible(wet && !!def.companion);
     const p = sim.state.player;
     this.hero.settle(p.x + PLAYER.w / 2, p.y + PLAYER.h);
@@ -277,6 +302,7 @@ export class RoomScene extends Phaser.Scene {
     this.remember();
     this.view.zoom = 1;
     this.aim(1, true);
+    this.fresh = true;
   }
 
   toTitle(): void {
@@ -291,8 +317,14 @@ export class RoomScene extends Phaser.Scene {
     this.haste = 1;
     this.hero.setDepth(10);
     this.balloon.setDepth(5);
-    this.load_(ROOMS[0]!, 0);
+    // As far as the player has come. After the story, it is morning.
+    const { room, attempt, finished } = this.host.save, chapter = finished && !room && !attempt ? 5 : ROOMS[room]!.chapter;
+    this.load_({ ...TITLE, chapter, ...(chapter === 2 && { dark: 0.3 }), ...(chapter === 4 && { snow: true }), ...(chapter === 3 && { snowfall: [-60, 40] as [number, number] }) }, 0);
+    this.hero.setVisible(false);
+    this.titleAt = 0;
   }
+  /** Flies in from the title. `swap` starts the game, while nothing can be seen. */
+  enter(chapter: number, from: Point, swap: () => void): void { this.tunnel ??= new Tunnel(this, chapter, from, swap); }
 
   /** Starts a room. Retries begin at once; a new room lets the player float down into it. */
   begin(index: number, arrive: boolean): void {
@@ -307,7 +339,7 @@ export class RoomScene extends Phaser.Scene {
     this.host.audio.setMood(def.quiet ? 'clock' : 'tune');
     this.mode = arrive ? 'arrive' : 'play';
     this.wait = ARRIVE;
-    this.greet(); // While he is still floating down, so there is time to listen.
+    if (!this.tunnel) this.greet(); // While he is still floating down, so there is time to listen.
     const newest = this.lanternViews.at(-1);
     if (!arrive && attempt > 0 && newest) {
       // The light left by the last fall catches.
@@ -348,6 +380,13 @@ export class RoomScene extends Phaser.Scene {
     const held = this.host.controls.read();
     if (this.host.menu.open && this.mode !== 'title') return;
     const secs = Math.min(ms / 1000, 0.1);
+    this.world_(secs, held);
+    // A new room was built after the picture was drawn. Draw it now, or its bare pieces show for one frame, beside the curtain.
+    if (this.fresh) { this.fresh = false; this.world_(DT, held); }
+    // Last, so that it follows the picture it covers.
+    if (this.tunnel && !this.tunnel.update(secs)) { this.tunnel = null; if (this.mode === 'arrive' || this.mode === 'play') this.greet(); }
+  }
+  private world_(secs: number, held: Input): void {
     this.host.tick(secs);
     const pressed = held.jump && !this.heldJump;
     this.heldJump = held.jump;
@@ -355,7 +394,17 @@ export class RoomScene extends Phaser.Scene {
     this.curtainAt += Math.max(-move, Math.min(move, this.curtainTo - this.curtainAt));
 
     if (this.mode === 'film') {
-      if (pressed && this.film!.time > 0.6 && !this.film!.locked) this.film!.skip(); else this.film!.update(secs);
+      // Jump does not skip, but it says what does.
+      if (pressed && this.film!.time > 0.6 && !this.film!.locked && this.film!.hold === null) this.host.skipHint();
+      this.film!.update(secs);
+      return;
+    }
+    if (this.mode === 'title') {
+      this.titleAt += secs;
+      this.cover.setAlpha(1 - Phaser.Math.Clamp(this.titleAt / 0.9, 0, 1));
+      // A slow look along the skyline, and back again.
+      this.aim(secs, true, { x: 900 - (this.calm ? 0 : 420 * Math.cos(this.titleAt * 0.03)), y: 270 });
+      this.draw(1, secs, true);
       return;
     }
     if (this.mode === 'arrive') { this.arrive(secs); return; }
@@ -372,11 +421,13 @@ export class RoomScene extends Phaser.Scene {
       while (this.clock >= DT && this.mode === 'play') {
         this.clock -= DT;
         this.remember();
-        const input = this.script ? (this.script.shift() ?? NO_INPUT) : held;
+        if (!this.truth && !this.awaited && reachesStillWater(this)) this.awaited = true;
+        const input = this.awaited ? NO_INPUT : this.script ? (this.script.shift() ?? NO_INPUT) : held;
         this.sim.step(input);
         for (const e of this.sim.events) this.react(e);
         this.watchIdle(input);
       }
+      if (this.mode === 'play' && this.awaited && bothOverStillWater(this)) reflection(this, () => { this.awaited = false; this.mode = 'play'; });
     }
     this.aim(secs);
     this.draw(this.mode === 'play' ? this.clock / DT : 1, secs);
@@ -444,8 +495,8 @@ export class RoomScene extends Phaser.Scene {
         this.view.x += e.by; this.prev.x += e.by; this.travel -= e.by;
         this.hero.settle(x, y);
         return;
-      case 'tumble': shake(320, 0.01); this.host.tumbled(); if (captions.offer(TUMBLE_LINES[this.tumbles % TUMBLE_LINES.length]!)) this.tumbles++; break;
-      case 'caught': if (this.sim.def.companion) this.host.tell('home.caught'); this.fx.spark(x, y - 20, 8); break;
+      case 'tumble': shake(320, 0.01); this.host.buzz('tumble'); this.host.tumbled(); if (captions.offer(TUMBLE_LINES[this.tumbles % TUMBLE_LINES.length]!)) this.tumbles++; break;
+      case 'caught': this.host.buzz('caught'); if (this.sim.def.companion) this.host.tell('home.caught'); this.fx.spark(x, y - 20, 8); break;
       case 'say': this.host.tell(e.line as LineId, e.wait); return;
       case 'hint': this.host.hint(e.text); return;
       case 'sign': this.signs.get(e.sign)?.setText(e.text); return;
@@ -456,7 +507,7 @@ export class RoomScene extends Phaser.Scene {
         if (p.on && this.sim.def.looks?.[p.on] === 'duck') audio.play('quack');
         this.crouch = 0.05 + power * 0.22;
         this.fx.land(x, y, power);
-        if (power > 0.55) { shake(170, 0.003 + power * 0.006); audio.play('crash'); } else audio.play('land');
+        if (power > 0.55) { shake(170, 0.003 + power * 0.006); this.host.buzz('thud'); audio.play('crash'); } else audio.play('land');
         return;
       }
       case 'jump': this.hero.kick(-0.5); this.fx.jump(x, y); break;
@@ -483,9 +534,9 @@ export class RoomScene extends Phaser.Scene {
         if (!this.popLine) { this.popLine = true; this.host.tell('ball.wrong', true); }
         break;
       }
-      case 'drop': { const b = blocks.find((q) => q.id === e.block)!; this.fx.crumble(b.x, b.y, b.w); shake(140, 0.004); break; }
-      case 'spring': this.hero.kick(-1); this.fx.land(x, y, 0.5); if (this.sim.def.chapter > 1) { audio.play('bell'); this.fx.spark(x, y - 262, 16); } break;
-      case 'shove': shake(200, 0.009); this.hero.kick(0.8); this.fx.confetti(x, p.y, 24); this.fx.ring(x, p.y + 10, 0.8, 2.4); break;
+      case 'drop': { const b = blocks.find((q) => q.id === e.block)!; this.fx.crumble(b.x, b.y, b.w); shake(140, 0.004); if (Math.abs(b.x + b.w / 2 - x) < 480) this.host.buzz('crumble'); break; }
+      case 'spring': this.host.buzz('spring'); this.hero.kick(-1); this.fx.land(x, y, 0.5); if (this.sim.def.chapter > 1) { audio.play('bell'); this.fx.spark(x, y - 262, 16); } break;
+      case 'shove': shake(200, 0.009); this.host.buzz('shove'); this.hero.kick(0.8); this.fx.confetti(x, p.y, 24); this.fx.ring(x, p.y + 10, 0.8, 2.4); break;
       case 'done':
         // Being found, and the last step of all, end in their own way.
         if (this.sim.def.endless) { found(this, () => this.host.advance()); return; }
@@ -496,7 +547,7 @@ export class RoomScene extends Phaser.Scene {
         this.wait = LEAVE;
         this.hung = 0;
         break;
-      case 'fall': this.mode = 'falling'; this.wait = RESPAWN; this.host.fell(this.sim.lanternFromFall(), this.sim.state.bench); break;
+      case 'fall': this.host.buzz('fall'); this.mode = 'falling'; this.wait = RESPAWN; this.host.fell(this.sim.lanternFromFall(), this.sim.state.bench); break;
       default: break;
     }
     audio.play(e.type);
@@ -550,17 +601,17 @@ export class RoomScene extends Phaser.Scene {
       else if (this.stillFor > 6) look.frame = 'sit';
       else if (this.stillFor > 2.5) look.frame = 'rest';
       const saved = this.sim.state.rescue;
-      if (saved) { look.frame = 'hang'; look.tilt = 0; }
+      if (saved) { look.frame = 'hang'; look.tilt = calm ? 0 : Math.sin(saved.t * 0.13) * 0.16 * (1 - saved.t / saved.n); }
       this.hero.update(look, secs, time, calm);
       if (this.pal.shown && this.mode !== 'falling') {
-        const ride = p.on === null ? null : blocks.find((q) => q.id === p.on)!;
-        if (saved) this.pal.toward(p.standX + PLAYER.w / 2 - p.facing * 14, p.standY, secs, 16);
-        else if (ride) { this.pal.toward(Phaser.Math.Clamp(x - p.facing * BESIDE, ride.x + 12, ride.x + ride.w - 12), ride.y, secs, 18); }
-        else this.pal.follow(x, y, secs);
-        this.pal.update(secs, time, calm, p.facing, saved ? { x: x + 5, y: y - 44 } : undefined);
+        this.pal.follow(this.sim, secs);
+        // The scarf goes round his chest, wherever he is.
+        const grip = saved && { x, y: y - 21, thrown: ramp(saved.t, 2, 11), pull: ramp(saved.t, 10, HANG) * (1 - ramp(saved.t, saved.n - 12, saved.n)) };
+        this.pal.update(secs, time, calm, this.pal.feet.face, grip || undefined);
       }
     }
-    if (!(this.mode === 'film' && (this.stage.visible || !this.balloon.visible))) {
+    if (this.mode === 'title') { this.balloon.setVisible(false); this.glow.setVisible(false); }
+    else if (!(this.mode === 'film' && (this.stage.visible || !this.balloon.visible))) {
       const bx = mix(this.prev.bx, b.x) + 13, by = mix(this.prev.by, b.y) + 16 - this.balloonLift + (calm ? 0 : Math.sin(time * 2) * 3);
       const away = b.tween ? (b.tween.x1 - b.tween.x0) * 0.02 : 0;
       this.balloon.setPosition(bx, by).setScale(1 / RES).setAlpha(1).setAngle(calm ? 0 : Math.sin(time * 1.3) * 4 - Phaser.Math.Clamp(away, -16, 16)).setVisible(status !== 'done');
@@ -632,23 +683,37 @@ export class RoomScene extends Phaser.Scene {
     ]);
   }
 
+  /** SPOILER: he is the grown man, and Wren is the little one with the balloon. Their hands meet when they stand side by side. */
+  private drawTruth(y: number): void {
+    const { img } = this.hero, { pal } = this, on = this.truth > 0, size = BESIDE / PAIR.apart, side = img.x >= pal.x ? 1 : -1;
+    const show = (o: Phaser.GameObjects.Image, who: 'old' | 'kid', x: number, foot: number, walking: boolean, face: number, hop: number) => {
+      const frame = walking ? `.walk${Math.floor(Math.abs(x) / (who === 'old' ? 7 : 4.5)) % WALK_FRAMES}` : hop >= 1 ? `.hop${Math.min(HOPS, Math.floor(hop))}` : '';
+      o.setVisible(on).setTexture(`true.${who}${frame}`).setOrigin(PAIR[who] / PAIR.w, PAIR.foot / PAIR.h).setPosition(x, 2 * y - foot).setScale((face * size) / RES, -size / RES).setAlpha(foot < y ? this.truth : 0);
+    };
+    const running = this.mode === 'play' && Math.abs(this.sim.state.player.vx) > 22;
+    // In the drawing he looks left and the child looks right.
+    show(this.mirrorOld, 'old', img.x, img.y, running, running ? -this.sim.state.player.facing : side, this.kidHop);
+    show(this.mirrorKid, 'kid', pal.x, pal.y, this.mode === 'play' && pal.frame.startsWith('walk') && !pal.feet.hop, running ? pal.feet.face : side, pal.feet.hop ? 4 : this.kidHop);
+    this.mirrorLight.setVisible(on).setPosition((img.x + pal.x) / 2, 2 * y - Math.max(img.y, pal.y) + 48).setScale(3.4 / RES, 2.6 / RES).setAlpha(this.truth * 0.9);
+  }
+
   /** Reflections and ripples. SPOILER: the figure in the water stands a little taller, like a grown man. */
   private drawWater(time: number): void {
     const y = this.sim.def.water! * TILE, { img } = this.hero, calm = this.calm;
     const wobble = calm ? 0 : Math.sin(time * 3) * 0.02;
     this.mirrorHero.setTexture(img.texture.key).setPosition(img.x, 2 * y - img.y).setScale(img.scaleX * 0.98, -img.scaleY * (1.28 + wobble)).setRotation(-img.rotation).setAlpha(img.y < y ? 0.62 : 0).setVisible(img.visible);
     if (this.sim.def.companion) {
-      // SPOILER: the water has always told the truth. He is the grown man, and Wren is the little one with the balloon.
-      const walk = img.texture.key.startsWith('player.run') ? `old.walk${Math.floor(img.x / 7.4) % 10}` : 'old.idle';
-      this.mirrorHero.setTexture(walk).setOrigin(0.5, 106 / 112).setScale(Math.sign(img.scaleX) * 0.84 / RES, -0.84 / RES).setRotation(0);
-      this.mirrorPal.setPosition(this.pal.x, 2 * y - this.pal.y).setScale(0.86 / RES, -0.86 / RES).setAlpha(this.pal.y < y ? 0.7 : 0).setVisible(this.pal.shown);
+      // At first the water shows only what everybody sees.
+      this.mirrorHero.setOrigin(0.5, 58 / 62).setScale(img.scaleX, -img.scaleY).setAlpha(img.y < y ? 0.62 * (1 - this.truth) : 0);
+      this.mirrorPal.setTexture(`tall.${this.pal.frame}`).setOrigin(0.5, TALL.foot / TALL.h).setPosition(this.pal.x, 2 * y - this.pal.y).setScale(this.pal.img.scaleX, -this.pal.img.scaleY).setAlpha(this.pal.y < y ? 0.62 * (1 - this.truth) : 0).setVisible(this.pal.shown);
+      this.drawTruth(y);
     } else this.mirrorHero.setOrigin(0.5, 58 / 62);
     this.mirrorBalloon.setPosition(this.balloon.x, 2 * y - this.balloon.y).setScale(1 / RES, -1 / RES).setAlpha(0.55).setVisible(this.balloon.visible && this.balloon.y < y);
     const g = this.ripples!.clear();
     for (let i = 0; i < 26; i++) {
       const row = i % 7, w = 26 + ((i * 37) % 50), drift = calm ? 0 : time * (6 + row * 2);
       const x = this.left + ((((i * 167 + drift) % 1080) + 1080) % 1080) - 60;
-      g.lineStyle(1.4, 0xfff1d6, 0.05 + 0.09 * Math.abs(Math.sin(time * 0.8 + i))).lineBetween(x, y + 9 + row * 17, x + w, y + 9 + row * 17);
+      g.lineStyle(1.4, 0xfff1d6, (0.05 + 0.09 * Math.abs(Math.sin(time * 0.8 + i))) * (1 - 0.8 * this.still)).lineBetween(x, y + 9 + row * 17, x + w, y + 9 + row * 17);
     }
     const p = this.sim.state.player, dry = p.y + PLAYER.h < y + 6;
     if (this.wasDry && !dry && this.mode === 'play') { this.fx.splash(p.x + PLAYER.w / 2, y); this.host.audio.play('splash'); }

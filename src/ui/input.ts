@@ -11,26 +11,32 @@ export class Controls {
   private touch = new Map<number, keyof Input>();
   private padPrev = new Set<string>();
   onPause = () => {};
+  /** E, or the top button of a gamepad: moves a story scene along. */
+  onSkip = () => {};
   onMenu: (action: 'up' | 'down' | 'left' | 'right' | 'ok' | 'back') => void = () => {};
   /** While a menu is open, keys belong to the menu. */
   menuOpen = false;
 
+  private readonly buttons: HTMLElement;
   constructor(touchRoot: HTMLElement) {
+    this.buttons = touchRoot;
     addEventListener('keydown', (e) => {
       if (e.code === 'Escape' || (e.code === 'KeyP' && !this.menuOpen)) { e.preventDefault(); if (!e.repeat) this.onPause(); return; }
       if (this.menuOpen) return;
+      if (e.code === 'KeyE' && !e.repeat) this.onSkip();
       if (KEYS[e.code]) { e.preventDefault(); this.keys.add(e.code); }
     });
     addEventListener('keyup', (e) => this.keys.delete(e.code));
     addEventListener('blur', () => this.release());
-    const button = (e: PointerEvent) => (document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null)?.dataset.input as keyof Input | undefined;
+    const at = (e: PointerEvent) => (document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null)?.dataset.input as keyof Input | undefined;
     const update = (e: PointerEvent) => {
-      const b = button(e);
-      if (b) this.touch.set(e.pointerId, b); else this.touch.delete(e.pointerId);
+      const b = at(e), was = this.touch.get(e.pointerId);
+      // A thumb that slips off a button still holds it. It can slide between left and right, but not to jump.
+      if (b && (!was || (b !== 'jump' && was !== 'jump'))) this.touch.set(e.pointerId, b);
       this.paint(touchRoot);
     };
     touchRoot.addEventListener('pointerdown', (e) => {
-      if (!button(e)) return;
+      if (!at(e)) return;
       e.preventDefault();
       const el = e.target as HTMLElement;
       if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
@@ -47,7 +53,7 @@ export class Controls {
     const held = new Set(this.touch.values());
     for (const b of root.querySelectorAll<HTMLElement>('[data-input]')) b.classList.toggle('held', held.has(b.dataset.input as keyof Input));
   }
-  release(): void { this.keys.clear(); this.touch.clear(); }
+  release(): void { this.keys.clear(); this.touch.clear(); this.paint(this.buttons); }
 
   /** Call once per frame. */
   read(): Input {
@@ -66,10 +72,11 @@ export class Controls {
       if (b(0)) now.add('ok');
       if (b(1)) now.add('back');
       if (b(9)) now.add('start');
+      if (b(3)) now.add('skip');
       const fresh = [...now].filter((n) => !this.padPrev.has(n));
       if (fresh.includes('start')) this.onPause();
       else if (this.menuOpen) for (const f of fresh) this.onMenu(f as 'ok');
-      else { out.left ||= now.has('left'); out.right ||= now.has('right'); out.jump ||= now.has('ok'); }
+      else { if (fresh.includes('skip')) this.onSkip(); out.left ||= now.has('left'); out.right ||= now.has('right'); out.jump ||= now.has('ok'); }
     }
     this.padPrev = now;
     return this.menuOpen ? { left: false, right: false, jump: false } : out;

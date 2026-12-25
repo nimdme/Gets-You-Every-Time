@@ -50,7 +50,7 @@ export const ODDITIES: Record<string, Oddity> = {
   lost: { cabs: 12, gone: [0, 1, 2], strings: [0, 1, 2, 3, 4, 5, 6], things: [[7, 13, 'chair'], [39, 13, 'chair'], [71, 13, 'chair']] },
 };
 
-/** Where each of them was all along: x, foot and size in the last room. The clock, the cup and the armchair are painted there already. */
+/** Where each of them was all along: x, foot and size in the last room. The clock, the cup and the armchair are part of the room itself. */
 export const HOME: Partial<Record<Item, [x: number, y: number, size: number]>> = {
-  toaster: [784, 404, 0.62], specs: [728, 405, 0.6], kettle: [690, 300, 0.8], slippers: [668, 494, 0.9], phone: [44, 393, 0.72], bedlamp: [92, 393, 0.8], pills: [738, 300, 0.8], stick: [838, 470, 1], umbrella: [816, 470, 0.95], sock: [104, 474, 0.8],
+  toaster: [836, 399, 0.62], specs: [880, 399, 0.42], kettle: [776, 293, 0.72], pills: [842, 293, 0.72], phone: [176, 403, 0.62], bedlamp: [216, 403, 0.78], slippers: [782, 512, 0.95], stick: [946, 478, 1.05], umbrella: [928, 478, 0.95], sock: [838, 516, 0.6],
 };

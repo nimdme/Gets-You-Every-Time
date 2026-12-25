@@ -18,7 +18,9 @@ export type Action = { delay?: number } & (
   | { do: 'spring'; block: string; vy: number }
   | { do: 'shove'; vx: number; vy: number; lock: number }
   | { do: 'balloon'; x: number; y: number; secs: number }
-  /** Ends the room without the balloon. */
+  /** From now on the player stays where they are, on this block: a scene is about to begin. */
+  | { do: 'stay'; block: string }
+  /** Ends the room without the balloon, as soon as the player is standing on something. */
   | { do: 'finish' }
   | { do: 'sign'; sign: string; text: string }
   /** `wait` lets the line before it finish first. */
@@ -74,6 +76,8 @@ export interface RoomDef {
   blinks?: Blink[];
   /** Row where still water begins. It reflects what is really there. */
   water?: number;
+  /** Between these tiles the water goes still, and shows the two of them as they really are. See Reflection.ts. */
+  stillWater?: [from: number, to: number];
   /** Solid blocks that can only be seen in the water. */
   unseen?: string[];
   /** Blocks that look solid but are not. They have no reflection. */

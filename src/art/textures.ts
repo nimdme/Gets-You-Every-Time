@@ -1,16 +1,19 @@
 import type Phaser from 'phaser';
 import { TILE } from '../core/room.ts';
 import type { Item } from '../content/oddities.ts';
+import { CUSTOM } from './custom.ts';
 import { PALETTES, type Palette } from './palettes.ts';
 
 /**
  * Draws every texture in code. The game only ever asks for these names, so
- * commissioned images can replace them one at a time by loading a file under
- * the same name in RoomScene.preload; names that already exist are skipped here.
+ * commissioned images can replace them one at a time: put a file with the same
+ * name in art/custom/ (see art/README.md).
  */
 export const LITE = import.meta.env.DEV && new URLSearchParams(location.search).has('lite');
+/** A small phone would run out of memory, or stutter. Only some browsers say how much there is. */
+function weak(): boolean { return typeof navigator !== 'undefined' && ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) < 4; }
 /** Drawn at double size to stay sharp. `?lite` (development only) keeps browser tests fast. */
-export const RES = LITE ? 1 : 2;
+export const RES = LITE || weak() ? 1 : 2;
 type Add = (key: string, w: number, h: number, draw: Draw, res?: number) => void;
 type Draw = (c: CanvasRenderingContext2D, w: number, h: number) => void;
 
@@ -20,9 +23,16 @@ export function seeded(seed: number) {
 }
 
 /** Shape of one drawing of the player. Angles are in radians, lengths in pixels. */
-interface Pose { legs?: [number, number]; lift?: [number, number]; lean?: number; arm?: number; flare?: number; sink?: number; hand?: 'back' | 'up'; sit?: boolean }
+interface Pose { legs?: [number, number]; lift?: [number, number]; lean?: number; arm?: number; flare?: number; sink?: number; hand?: 'back' | 'up' | 'belly' | 'eye'; sit?: boolean; /** Turns the head: below 0 is back. */ nod?: number; /** Lifts the shoulders. */ shrug?: number }
 export const RUN_FRAMES = 12;
 const POSES: Record<string, Pose> = {
+  // The laugh in the ending: he looks at the step, and then it gets him. Only his shoulders, head and hands move.
+  look: { lean: 2.5, nod: 0.5 },
+  laugh0: { lean: -0.5, nod: -0.42, hand: 'belly' },
+  laugh1: { lean: 0.5, nod: -0.3, shrug: 2.2, hand: 'belly' },
+  chuckle0: { lean: 3, nod: 0.3, hand: 'belly' },
+  chuckle1: { lean: 3, nod: 0.24, shrug: 1.8, hand: 'belly' },
+  wipe: { lean: 1.5, nod: 0.16, hand: 'eye' },
   idle: {}, rest: { lean: 3, sink: 1.5, hand: 'back' }, sit: { sit: true, lean: 1, sink: 9 },
   jump: { legs: [-5, 4], lift: [2, 7], lean: 2, arm: 0.9, flare: -2 }, fall: { legs: [-4, 5], lift: [4, 2], arm: 1.9, flare: 4 },
   crouch: { legs: [-4, 4], lean: 3, sink: 6, flare: 5, arm: 0.6 }, skid: { legs: [5, 9], lean: -4, arm: 1.2, flare: 1 },
@@ -47,7 +57,8 @@ export function makeTextures(scene: Phaser.Scene, chapter: number): void {
     c.scale(res, res);
     c.lineCap = 'round';
     c.lineJoin = 'round';
-    draw(c, w, h);
+    const custom = CUSTOM.get(key);
+    if (custom) c.drawImage(custom, 0, 0, w, h); else draw(c, w, h);
     t.refresh();
   };
   const at = (name: string) => `ch${chapter}.${name}`;
@@ -132,6 +143,13 @@ let drawUs: (c: CanvasRenderingContext2D, balloon: boolean) => void = () => {};
 export function sketch(scene: Phaser.Scene, amount: number): void {
   const t = scene.textures.get('drawing.live') as Phaser.Textures.CanvasTexture, c = t.getContext();
   c.clearRect(0, 0, PAPER.w, PAPER.h);
+  const custom = CUSTOM.get('drawing.us');
+  if (custom) {
+    // Somebody else's drawing cannot be drawn line by line, so it appears from left to right.
+    c.save(); c.beginPath(); c.rect(0, 0, PAPER.w * amount, PAPER.h); c.clip();
+    c.drawImage(custom, 0, 0, PAPER.w, PAPER.h); c.restore(); t.refresh();
+    return;
+  }
   ink.left = amount >= 1 ? Infinity : amount * FULL;
   drawUs(c, true);
   ink.left = Infinity;
@@ -320,6 +338,12 @@ function strays(add: Add, name: (item: Item) => string, dark: string, pale: stri
 
 export const TALL = { w: 72, h: 112, foot: 106 };
 export const WALK_FRAMES = 10;
+/** Where each of them stands in the drawing of the two. */
+export const PAIR = { w: 150, h: 134, foot: 130, old: 96, kid: 44, apart: 52 };
+/** Heights of the child's hop, 2.5 apart. */
+export const HOPS = 6;
+/** The glass in the window of the last room. */
+export const WINDOW = { x: 292, y: 72, w: 370, h: 262 };
 /** SPOILER: the grown-ups. `tall` is Wren now, `old` is Tomas as he really is, and `kid` is Wren as he remembers them. */
 function people(add: Add) {
   const WREN = '#6d2433', TOMAS = '#2b1c39', INK = '#1f1429', RIM = 'rgba(255,226,170,.8)';
@@ -356,65 +380,171 @@ function people(add: Add) {
     c.strokeStyle = 'rgba(255,240,215,.9)'; c.lineWidth = 1.2; c.beginPath(); c.moveTo(42, h - 40); c.quadraticCurveTo(48, h - 62, 44, h - 82); c.stroke();
     c.fillStyle = '#e5383b'; c.beginPath(); c.ellipse(44, h - 100, 13, 16, 0, 0, 7); c.fill();
   });
+  // The two of them, hand in hand, drawn as one shape so that the light runs around both and no arm looks stuck on.
+  const pair = (c: CanvasRenderingContext2D, phase: number | null, hop: number, who: 'both' | 'old' | 'kid' = 'both') => {
+    // `step` moves a foot in a walk, and `hop` lifts the child off the ground.
+    const step = (k: number, size: number) => (phase === null ? [0, 0] : [Math.sin(phase + k) * size, Math.max(0, Math.cos(phase + k)) * size * 0.4]) as [number, number];
+    const [a, b, d, e] = [step(0, 10), step(Math.PI, 10), step(1, 6), step(1 + Math.PI, 6)], up = hop, hand = hop * 0.6;
+    const line = (pts: number[][], w: number, fill: string) => ({ w, fill, path: () => { c.moveTo(pts[0]![0]!, pts[0]![1]!); for (const q of pts.slice(1)) c.lineTo(q[0]!, q[1]!); } });
+    const area = (path: () => void, fill: string) => ({ w: 0, fill, path });
+    const RED = '#e5383b', HAIR = '#3b2530', SKIN = '#e2bfa2';
+    const old = [
+      ...([[90, a], [102, b]] as const).flatMap(([x, [mx, my]]) => { const out = phase === null && x > 95 ? 6 : -6; return [line([[x, 98], [x + mx, 126 - my]], 7.5, INK), line([[x + mx + out, 127 - my], [x + mx, 127 - my]], 6, INK)]; }),
+      line([[105, 53], [112, 66], [112, 80]], 8, TOMAS), area(() => c.arc(112, 84, 3.4, 0, 7), SKIN),
+      area(() => { c.moveTo(87, 46); c.quadraticCurveTo(96, 42, 105, 46); c.quadraticCurveTo(110, 50, 110, 62); c.lineTo(114, 102); c.quadraticCurveTo(96, 108, 78, 102); c.lineTo(82, 62); c.quadraticCurveTo(82, 50, 87, 46); }, TOMAS),
+      line([[87, 53], [76, 69 - hand * 0.5], [64, 82 - hand]], 8, TOMAS),
+      area(() => c.ellipse(96, 32, 9, 10.5, 0, 0, 7), SKIN),
+    ], kid = [
+      ...([[40, d], [48, e]] as const).flatMap(([x, [mx, my]]) => [line([[x, 112 - up], [x + mx, 126 - my - up]], 4.5, INK), line([[x + mx - 3, 127 - my - up], [x + mx, 127 - my - up]], 4.5, INK)]),
+      line([[41, 95 - up], [33, 90 - up], [29, 82 - up]], 4.8, RED), line([[47, 95 - up], [54, 91 - up * 0.8], [60, 85 - hand]], 4.8, RED),
+      area(() => { c.moveTo(40, 91 - up); c.lineTo(48, 91 - up); c.quadraticCurveTo(52, 102 - up, 57, 114 - up); c.quadraticCurveTo(44, 118 - up, 31, 114 - up); c.quadraticCurveTo(36, 102 - up, 40, 91 - up); }, RED),
+      area(() => c.arc(44, 81 - up, 8.6, 0, 7), HAIR), area(() => c.arc(29, 80 - up, 2.3, 0, 7), SKIN), area(() => c.arc(62, 84 - hand, 3.6, 0, 7), SKIN),
+    ], parts = [...(who === 'kid' ? [] : old), ...(who === 'old' ? [] : kid)];
+    for (const rim of [true, false]) for (const { w, fill, path } of parts) {
+      c.beginPath(); path();
+      if (w || rim) { c.strokeStyle = rim ? RIM : fill; c.lineWidth = w + (rim ? 2.6 : 0); c.stroke(); }
+      if (!w) { c.fillStyle = rim ? RIM : fill; c.fill(); }
+    }
+    // They are looking at each other.
+    if (who !== 'old') {
+      c.fillStyle = SKIN; c.beginPath(); c.ellipse(47.5, 82 - up, 5.2, 6, 0, 0, 7); c.fill();
+      c.fillStyle = HAIR; c.beginPath(); c.arc(43.5, 77.5 - up, 7.4, 3, 6.3); c.fill();
+      c.fillStyle = INK; c.beginPath(); c.arc(50, 81 - up, 1.1, 0, 7); c.fill();
+    }
+    if (who === 'kid') {
+      // The balloon, in the other hand.
+      c.strokeStyle = 'rgba(255,240,215,.95)'; c.lineWidth = 1.4; c.beginPath(); c.moveTo(29, 80 - up); c.quadraticCurveTo(21, 62 - up, 24, 42 - up); c.stroke();
+      c.beginPath(); c.ellipse(24, 26 - up * 0.6, 12, 15, 0, 0, 7); c.strokeStyle = RIM; c.lineWidth = 2.6; c.stroke(); c.fillStyle = RED; c.fill();
+      c.fillStyle = 'rgba(255,255,255,.45)'; c.beginPath(); c.ellipse(19.5, 20 - up * 0.6, 2.5, 4.6, 0.4, 0, 7); c.fill();
+    }
+    if (who === 'kid') return;
+    c.fillStyle = '#f4efe8'; c.beginPath(); c.ellipse(103, 33, 3.4, 6.5, 0, 0, 7); c.fill(); c.beginPath(); c.ellipse(90.5, 37.5, 5, 2.6, -0.15, 0, 7); c.fill();
+    c.fillStyle = INK; c.beginPath(); c.arc(91, 31.5, 1.1, 0, 7); c.fill();
+    c.fillStyle = '#cf4b45'; c.beginPath(); c.moveTo(86, 27); c.quadraticCurveTo(88, 17, 97, 18); c.quadraticCurveTo(107, 19, 106, 27); c.fill(); c.beginPath(); c.roundRect(79, 25.5, 15, 3.4, 1.7); c.fill();
+    c.strokeStyle = RED; c.lineWidth = 5; c.beginPath(); c.moveTo(89, 45.5); c.quadraticCurveTo(96, 48.5, 104, 45); c.stroke(); c.lineWidth = 4; c.beginPath(); c.moveTo(93, 47); c.lineTo(91, 56); c.stroke();
+  };
+  add('pair', 150, 134, (c) => pair(c, null, 0));
+  for (let i = 0; i < WALK_FRAMES; i++) add(`pair.walk${i}`, 150, 134, (c) => pair(c, (i / WALK_FRAMES) * Math.PI * 2, 0));
+  for (let i = 1; i <= HOPS; i++) add(`pair.hop${i}`, 150, 134, (c) => pair(c, null, i * 2.5));
+  // Each of them alone, for the water. Drawn where they stand in the pair, so their hands meet when they are `PAIR.apart` from each other.
+  for (const who of ['old', 'kid'] as const) {
+    add(`true.${who}`, 150, 134, (c) => pair(c, null, 0, who));
+    for (let i = 0; i < WALK_FRAMES; i++) add(`true.${who}.walk${i}`, 150, 134, (c) => pair(c, (i / WALK_FRAMES) * Math.PI * 2, 0, who));
+  }
+  // His hand goes up with the child's.
+  for (const who of ['old', 'kid'] as const) for (let i = 1; i <= HOPS; i++) add(`true.${who}.hop${i}`, 150, 134, (c) => pair(c, null, i * 2.5, who));
   add('cap', TILE + 1, 14, (c, w) => {
     c.fillStyle = '#f6f4f1'; c.beginPath(); c.moveTo(0, 12); c.quadraticCurveTo(1, 4, 8, 4); c.quadraticCurveTo(15, 0, 21, 4); c.quadraticCurveTo(w, 4, w, 12); c.quadraticCurveTo(24, 14, 19, 11); c.quadraticCurveTo(11, 15, 7, 11); c.fill();
   });
 
   // The room behind the whole story. The curtains have the tents' stripes, and the window stands where the sun was.
+  const { x: wx, y: wy, w: ww, h: wh } = WINDOW;
+  add('home.day', ww, wh, (c, w, h) => {
+    const light = c.createLinearGradient(0, 0, 0, h); light.addColorStop(0, '#a9c4cc'); light.addColorStop(0.6, '#f6d7ae'); light.addColorStop(1, '#ffeccb');
+    c.fillStyle = light; c.fillRect(0, 0, w, h);
+    c.fillStyle = 'rgba(150,120,125,.55)'; c.beginPath(); c.moveTo(0, h - 42); c.quadraticCurveTo(150, h - 84, w, h - 36); c.lineTo(w, h); c.lineTo(0, h); c.fill();
+    c.strokeStyle = 'rgba(110,85,95,.7)'; c.lineWidth = 3; c.beginPath(); c.moveTo(166, h - 62); c.lineTo(166, h - 122); c.moveTo(166, h - 92); c.lineTo(148, h - 116); c.moveTo(166, h - 100); c.lineTo(184, h - 126); c.stroke();
+  });
+  add('home.night', ww, wh, (c, w, h) => {
+    const g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#171233'); g.addColorStop(1, '#3d335f');
+    c.fillStyle = g; c.fillRect(0, 0, w, h);
+    const r = seeded(5); for (let i = 0; i < 40; i++) { c.globalAlpha = 0.2 + r() * 0.5; c.fillStyle = '#fff3dc'; c.beginPath(); c.arc(r() * w, r() * h * 0.55, 0.5 + r() * 0.8, 0, 7); c.fill(); }
+    c.globalAlpha = 1; c.fillStyle = '#221b3b'; c.fillRect(0, 318 - wy, w, h);
+  });
   add('home.room', 960, 540, (c, w, h) => {
-    const wall = c.createLinearGradient(0, 0, w, h); wall.addColorStop(0, '#8b7078'); wall.addColorStop(1, '#4b3a4c');
+    const wall = c.createLinearGradient(0, 0, w, h); wall.addColorStop(0, '#8b7078'); wall.addColorStop(1, '#5a4655');
     c.fillStyle = wall; c.fillRect(0, 0, w, h);
-    c.fillStyle = '#3a2b3b'; c.fillRect(0, 470, w, 70); c.fillStyle = 'rgba(255,235,200,.12)'; c.fillRect(0, 466, w, 4);
-    const light = c.createLinearGradient(0, 80, 0, 340); light.addColorStop(0, '#a9c4cc'); light.addColorStop(0.6, '#f6d7ae'); light.addColorStop(1, '#ffeccb');
-    c.fillStyle = light; c.fillRect(190, 80, 220, 260);
-    // Outside, very small: hills, and one bare tree.
-    c.fillStyle = 'rgba(150,120,125,.55)'; c.beginPath(); c.moveTo(190, 300); c.quadraticCurveTo(280, 270, 410, 304); c.lineTo(410, 340); c.lineTo(190, 340); c.fill();
-    c.strokeStyle = 'rgba(110,85,95,.7)'; c.lineWidth = 3; c.beginPath(); c.moveTo(350, 296); c.lineTo(350, 250); c.moveTo(350, 272); c.lineTo(334, 252); c.moveTo(350, 266); c.lineTo(367, 244); c.stroke();
-    c.strokeStyle = '#e9dccb'; c.lineWidth = 8; c.strokeRect(190, 80, 220, 260); c.lineWidth = 5; c.beginPath(); c.moveTo(300, 80); c.lineTo(300, 340); c.moveTo(190, 200); c.lineTo(410, 200); c.stroke();
+    c.fillStyle = '#41303f'; c.fillRect(0, 470, w, 70); c.fillStyle = '#a58a86'; c.fillRect(0, 460, w, 10);
+    // A rug under them both.
+    c.fillStyle = '#7a3f47'; c.beginPath(); c.ellipse(482, 500, 250, 26, 0, 0, 7); c.fill(); c.strokeStyle = '#d9b48f'; c.lineWidth = 2.5; c.beginPath(); c.ellipse(482, 500, 234, 21, 0, 0, 7); c.stroke();
+    // The glass is a hole. What is seen in it is drawn behind: see Window.ts.
+    c.clearRect(wx, wy, ww, wh);
+    c.strokeStyle = '#e9dccb'; c.lineWidth = 9; c.strokeRect(wx, wy, ww, wh); c.lineWidth = 3.5; c.beginPath(); c.moveTo(wx, wy + 70); c.lineTo(wx + ww, wy + 70); c.stroke();
+    c.fillStyle = '#e9dccb'; c.beginPath(); c.roundRect(wx - 16, wy + wh, ww + 32, 11, 3); c.fill(); c.fillStyle = 'rgba(40,20,40,.25)'; c.fillRect(wx - 10, wy + wh + 11, ww + 20, 4);
     for (const side of [0, 1]) for (let i = 0; i < 4; i++) {
-      c.fillStyle = i % 2 ? '#c9605a' : '#efdcc0'; const x = side ? 396 + i * 15 : 144 + i * 15;
-      c.beginPath(); c.moveTo(x, 66); c.lineTo(x + 15, 66); c.lineTo(x + 15 + (side ? 5 : -5), 372); c.lineTo(x + (side ? 5 : -5), 372); c.fill();
+      const x0 = side ? wx + ww - 14 + i * 14 : wx - 42 + i * 14, tie = side ? 1 : -1;
+      c.fillStyle = i % 2 ? '#c9605a' : '#efdcc0';
+      c.beginPath(); c.moveTo(x0, 30); c.lineTo(x0 + 14.5, 30); c.quadraticCurveTo(x0 + 14.5 + tie * 7, 230, x0 + 14.5 + tie * 3, 392); c.lineTo(x0 + tie * 3, 392); c.quadraticCurveTo(x0 + tie * 7, 230, x0, 30); c.fill();
     }
-    c.fillStyle = '#3a2b3b'; c.fillRect(130, 60, 340, 7);
-    c.fillStyle = 'rgba(255,236,200,.13)'; c.beginPath(); c.moveTo(196, 340); c.lineTo(404, 340); c.lineTo(640, 540); c.lineTo(300, 540); c.fill();
-    // A shelf.
-    c.fillStyle = '#33253a'; c.fillRect(662, 300, 112, 6);
-    // The clock that has been ticking all along.
-    c.fillStyle = '#efe4d0'; c.beginPath(); c.arc(762, 118, 32, 0, 7); c.fill(); c.strokeStyle = '#3a2b3b'; c.lineWidth = 5; c.stroke();
-    c.lineWidth = 3; c.beginPath(); c.moveTo(762, 118); c.lineTo(762, 97); c.moveTo(762, 118); c.lineTo(777, 126); c.stroke();
-    // The door, open a little, and the end of a bed.
-    c.fillStyle = '#32253a'; c.fillRect(850, 130, 110, 340); c.fillStyle = '#f3dcb4'; c.fillRect(850, 130, 12, 340);
-    c.fillStyle = '#d8c9bd'; c.beginPath(); c.roundRect(-30, 392, 150, 90, 12); c.fill(); c.fillStyle = '#7d8fa0'; c.fillRect(-30, 418, 138, 64); c.fillStyle = '#2f2233'; c.fillRect(112, 372, 10, 110);
-    // A small table, a cup of tea, and a plate of toast.
-    c.fillStyle = '#2f2233'; c.fillRect(702, 404, 96, 8); c.fillRect(746, 410, 8, 62); c.fillStyle = '#efe4d0'; c.fillRect(716, 388, 18, 16); c.fillRect(752, 400, 34, 4); c.fillStyle = '#c08a4e'; c.fillRect(758, 391, 20, 9);
+    c.fillStyle = '#3a2b3b'; c.beginPath(); c.roundRect(wx - 58, 23, ww + 116, 8, 4); c.fill(); for (const x of [wx - 58, wx + ww + 58]) { c.beginPath(); c.arc(x, 27, 7, 0, 7); c.fill(); }
+    // The door, open a little, with the corridor's light behind it.
+    c.fillStyle = '#33253a'; c.fillRect(20, 118, 118, 344); c.fillStyle = '#f7dfb4'; c.fillRect(28, 126, 102, 336); c.fillStyle = '#6b4c50'; c.beginPath(); c.moveTo(28, 126); c.lineTo(112, 134); c.lineTo(112, 470); c.lineTo(28, 462); c.fill();
+    c.strokeStyle = 'rgba(0,0,0,.16)'; c.lineWidth = 3; c.strokeRect(42, 156, 54, 110); c.strokeRect(42, 292, 54, 130); c.fillStyle = '#e0b25a'; c.beginPath(); c.arc(103, 300, 4, 0, 7); c.fill();
+    // A small table on each side, and a shelf.
+    for (const [x, tw, top] of [[152, 84, 402], [772, 138, 398]] as const) { c.fillStyle = '#33253a'; c.beginPath(); c.roundRect(x, top, tw, 8, 3); c.fill(); c.fillRect(x + 10, top + 6, 7, 482 - top - 6); c.fillRect(x + tw - 17, top + 6, 7, 482 - top - 6); }
+    c.fillStyle = '#33253a'; c.beginPath(); c.roundRect(738, 292, 160, 7, 3); c.fill(); for (const x of [758, 872]) c.fillRect(x, 299, 5, 12);
+    // Tea, in a cup with one handle.
+    c.strokeStyle = '#efe4d0'; c.lineWidth = 3; c.beginPath(); c.arc(799, 388, 5, -1.5, 1.5); c.stroke(); c.fillStyle = '#efe4d0'; c.beginPath(); c.roundRect(780, 379, 19, 18, [2, 2, 6, 6]); c.fill(); c.fillRect(775, 396, 30, 2.5);
+    // The clock that has been ticking all along. Its hands are drawn by the scene.
+    c.fillStyle = '#efe4d0'; c.beginPath(); c.arc(196, 150, 31, 0, 7); c.fill(); c.strokeStyle = '#3a2b3b'; c.lineWidth = 5; c.stroke();
+    c.lineWidth = 2; for (let k = 0; k < 12; k++) { const a = (k * Math.PI) / 6; c.beginPath(); c.moveTo(196 + Math.sin(a) * 25, 150 - Math.cos(a) * 25); c.lineTo(196 + Math.sin(a) * (k % 3 ? 23 : 20), 150 - Math.cos(a) * (k % 3 ? 23 : 20)); c.stroke(); }
   });
-  const lit = (c: CanvasRenderingContext2D, fill: string, path: () => void, rim = 2.4) => { c.beginPath(); path(); c.strokeStyle = 'rgba(255,230,185,.75)'; c.lineWidth = rim; c.stroke(); c.fillStyle = fill; c.fill(); };
-  add('home.tomas', 220, 260, (c, _w, h) => {
-    c.fillStyle = '#5e4454'; c.beginPath(); c.roundRect(84, 58, 104, 190, [34, 40, 10, 10]); c.fill();
-    c.fillStyle = '#6f5162'; c.beginPath(); c.roundRect(34, 158, 146, 74, 16); c.fill(); c.fillStyle = '#33253a'; c.fillRect(48, 230, 9, 28); c.fillRect(168, 230, 9, 28);
-    // Legs, then the coat. It fits him.
-    c.strokeStyle = '#241a30'; c.lineWidth = 21; c.beginPath(); c.moveTo(120, 170); c.lineTo(58, 172); c.lineTo(52, h - 14); c.stroke();
-    c.fillStyle = '#1b1324'; c.beginPath(); c.roundRect(26, h - 16, 40, 13, 6); c.fill();
-    lit(c, '#3a2849', () => { c.moveTo(104, 88); c.quadraticCurveTo(142, 88, 146, 128); c.lineTo(150, 186); c.lineTo(74, 188); c.quadraticCurveTo(82, 118, 104, 88); });
-    c.strokeStyle = '#3a2849'; c.lineWidth = 19; c.beginPath(); c.moveTo(112, 110); c.quadraticCurveTo(102, 156, 52, 154); c.stroke();
-    c.fillStyle = '#e2bfa2'; c.beginPath(); c.ellipse(38, 154, 11, 8, 0, 0, 7); c.fill();
-    c.strokeStyle = '#e5383b'; c.lineWidth = 12; c.beginPath(); c.moveTo(96, 92); c.lineTo(126, 94); c.moveTo(108, 96); c.lineTo(100, 130); c.stroke();
-    // An old man's head, a little bowed, with white hair under the same red cap.
-    lit(c, '#e2bfa2', () => c.ellipse(104, 64, 20, 23, -0.12, 0, 7));
-    c.fillStyle = '#f4efe8'; c.beginPath(); c.ellipse(119, 64, 9, 16, -0.1, 0, 7); c.fill(); c.beginPath(); c.ellipse(89, 80, 8, 5, 0.3, 0, 7); c.fill();
-    c.strokeStyle = '#5b3d3a'; c.lineWidth = 1.8; c.beginPath(); c.moveTo(88, 62); c.quadraticCurveTo(92, 65, 97, 62); c.stroke();
-    c.fillStyle = '#cf4b45'; c.beginPath(); c.ellipse(107, 44, 27, 11, -0.1, 0, 7); c.fill(); c.fillStyle = '#8f2f33'; c.beginPath(); c.roundRect(72, 47, 30, 6, 3); c.fill();
+  add('home.balloon', 40, 50, (c) => { c.fillStyle = '#e5383b'; c.beginPath(); c.ellipse(20, 21, 15, 18.5, 0, 0, 7); c.fill(); c.beginPath(); c.moveTo(20, 38); c.lineTo(15.5, 44); c.lineTo(24.5, 44); c.fill(); c.fillStyle = 'rgba(255,255,255,.45)'; c.beginPath(); c.ellipse(14, 14, 3.4, 6, 0.5, 0, 7); c.fill(); });
+  const lit = (c: CanvasRenderingContext2D, fill: string, path: () => void, rim = 2.4) => { c.beginPath(); path(); c.strokeStyle = 'rgba(255,230,185,.6)'; c.lineWidth = rim; c.stroke(); c.fillStyle = fill; c.fill(); };
+  const stroke = (c: CanvasRenderingContext2D, colour: string, size: number, path: () => void) => { c.strokeStyle = colour; c.lineWidth = size; c.beginPath(); path(); c.stroke(); };
+  // Both sit in textures 240 by 270, with the floor at the bottom edge. Arms and heads are apart, so that they can move.
+  add('home.tomas', 240, 270, (c, _w, h) => {
+    c.fillStyle = '#33253a'; for (const x of [70, 196]) c.fillRect(x, h - 22, 10, 22);
+    // The armchair, seen from the side: its back, and then the seat.
+    c.fillStyle = '#5e4454'; c.beginPath(); c.moveTo(150, 72); c.quadraticCurveTo(156, 48, 186, 50); c.quadraticCurveTo(218, 52, 218, 84); c.lineTo(212, 246); c.lineTo(146, 246); c.fill();
+    c.fillStyle = '#6a4d5e'; c.beginPath(); c.roundRect(64, 184, 140, 64, 12); c.fill();
+    // Far leg, near leg, shoes.
+    stroke(c, '#1c1427', 20, () => { c.moveTo(140, 172); c.lineTo(80, 173); c.lineTo(76, h - 18); });
+    stroke(c, '#2a2038', 22, () => { c.moveTo(142, 176); c.lineTo(66, 177); c.lineTo(60, h - 18); });
+    c.fillStyle = '#17101f'; c.beginPath(); c.roundRect(50, h - 15, 36, 13, 6); c.fill(); c.beginPath(); c.roundRect(32, h - 15, 40, 14, 6); c.fill();
+    // His coat. It fits him.
+    lit(c, '#3a2849', () => { c.moveTo(112, 98); c.quadraticCurveTo(134, 86, 156, 102); c.quadraticCurveTo(172, 136, 170, 188); c.lineTo(88, 190); c.quadraticCurveTo(82, 176, 92, 166); c.quadraticCurveTo(106, 152, 104, 128); c.quadraticCurveTo(104, 110, 112, 98); });
+    c.fillStyle = '#e0a83a'; for (const y of [122, 140, 158]) { c.beginPath(); c.arc(112 - (y - 122) * 0.12, y, 2.3, 0, 7); c.fill(); }
   });
-  add('home.wren', 180, 250, (c, _w, h) => {
-    c.fillStyle = '#33253a'; c.fillRect(34, 168, 74, 9); c.fillRect(38, 172, 7, 76); c.fillRect(98, 172, 7, 76); c.fillRect(34, 92, 7, 80);
-    c.strokeStyle = '#26304a'; c.lineWidth = 19; c.beginPath(); c.moveTo(66, 160); c.lineTo(118, 164); c.lineTo(114, h - 12); c.stroke();
-    c.fillStyle = '#1b1324'; c.beginPath(); c.roundRect(104, h - 14, 38, 12, 6); c.fill();
-    lit(c, '#8c2f3a', () => { c.moveTo(78, 78); c.quadraticCurveTo(46, 90, 42, 172); c.lineTo(94, 174); c.quadraticCurveTo(104, 110, 96, 82); c.quadraticCurveTo(88, 76, 78, 78); });
-    c.strokeStyle = '#8c2f3a'; c.lineWidth = 15; c.beginPath(); c.moveTo(82, 98); c.quadraticCurveTo(98, 142, 150, 146); c.stroke();
-    c.fillStyle = '#dcae8d'; c.beginPath(); c.ellipse(162, 147, 11, 7, 0.1, 0, 7); c.fill();
-    lit(c, '#dcae8d', () => c.ellipse(94, 52, 18, 21, 0.14, 0, 7));
-    c.fillStyle = '#3b2530'; c.beginPath(); c.moveTo(106, 34); c.quadraticCurveTo(84, 16, 70, 38); c.quadraticCurveTo(62, 62, 74, 80); c.quadraticCurveTo(86, 76, 84, 56); c.quadraticCurveTo(92, 48, 106, 34); c.fill();
-    c.strokeStyle = '#5b3d3a'; c.lineWidth = 1.8; c.beginPath(); c.arc(103, 51, 2.6, 3.4, 6); c.moveTo(101, 63); c.quadraticCurveTo(105, 65, 109, 62); c.stroke();
+  /** The near arm of the chair goes in front of him, so that he sits in it and not on it. */
+  add('home.arm', 240, 270, (c, _w, h) => {
+    c.fillStyle = '#75566a'; c.beginPath(); c.roundRect(104, 176, 106, h - 196, 10); c.fill();
+    c.fillStyle = '#8a677b'; c.beginPath(); c.roundRect(94, 162, 118, 23, 11); c.fill(); c.fillStyle = 'rgba(255,235,200,.16)'; c.beginPath(); c.roundRect(100, 164, 104, 5, 3); c.fill();
+  });
+  for (const [name, open] of [['home.tomas.head', false], ['home.tomas.look', true]] as const) add(name, 90, 90, (c) => {
+    // Neck at 48,78.
+    c.fillStyle = '#d3ad8f'; c.beginPath(); c.roundRect(40, 58, 19, 22, 5); c.fill();
+    c.fillStyle = '#f4efe8'; c.beginPath(); c.ellipse(58, 44, 13, 18, 0.1, 0, 7); c.fill();
+    lit(c, '#e2bfa2', () => { c.ellipse(43, 44, 19, 22, 0, 0, 7); }, 1.8);
+    c.fillStyle = '#e2bfa2'; c.beginPath(); c.ellipse(25, 47, 6, 4.6, 0.25, 0, 7); c.fill();
+    c.fillStyle = '#f4efe8'; c.beginPath(); c.ellipse(57, 45, 7.5, 14, 0.12, 0, 7); c.fill(); c.fillStyle = '#d9b295'; c.beginPath(); c.ellipse(52, 46, 4, 6, 0, 0, 7); c.fill();
+    c.fillStyle = '#f4efe8'; c.beginPath(); c.ellipse(30, 56, 9.5, 4.6, -0.12, 0, 7); c.fill();
+    stroke(c, '#f4efe8', 2.6, () => { c.moveTo(29, open ? 34 : 36); c.lineTo(38, open ? 33 : 37); });
+    if (open) { c.fillStyle = '#3f2a30'; c.beginPath(); c.arc(34, 41, 2.3, 0, 7); c.fill(); c.fillStyle = '#fff'; c.beginPath(); c.arc(33.3, 40.2, 0.8, 0, 7); c.fill(); stroke(c, '#a9645c', 1.7, () => { c.moveTo(28, 62); c.quadraticCurveTo(33, 65.5, 38, 61); }); }
+    else stroke(c, '#5b3d3a', 1.8, () => { c.moveTo(30, 42); c.quadraticCurveTo(34, 44.5, 38, 42); });
+    c.fillStyle = '#cf4b45'; c.beginPath(); c.moveTo(20, 30); c.quadraticCurveTo(24, 11, 48, 13); c.quadraticCurveTo(70, 15, 67, 30); c.quadraticCurveTo(44, 25, 20, 30); c.fill();
+    c.fillStyle = '#9c3338'; c.beginPath(); c.roundRect(10, 26, 26, 5.5, 3); c.fill();
+    // The red scarf.
+    stroke(c, '#e5383b', 11, () => { c.moveTo(36, 78); c.quadraticCurveTo(48, 83, 61, 77); }); stroke(c, '#c92f34', 9, () => { c.moveTo(42, 81); c.lineTo(39, 88); });
+  });
+  add('home.wren', 240, 270, (c, _w, h) => {
+    // A visitor's chair, pulled up close: back leg and back in one, a cushion, and a seat.
+    stroke(c, '#33253a', 8, () => { c.moveTo(50, 104); c.quadraticCurveTo(60, 160, 60, 192); c.lineTo(52, h - 4); c.moveTo(126, 196); c.lineTo(130, h - 4); });
+    stroke(c, '#5e4454', 13, () => { c.moveTo(55, 106); c.quadraticCurveTo(62, 134, 63, 158); });
+    c.fillStyle = '#33253a'; c.beginPath(); c.roundRect(54, 190, 82, 9, 4); c.fill(); c.fillStyle = '#5e4454'; c.beginPath(); c.roundRect(58, 183, 78, 9, 4); c.fill();
+    // Legs. The knee is round, and the trousers stop above the shoes.
+    stroke(c, '#1c2438', 19, () => { c.moveTo(94, 173); c.lineTo(143, 174); c.quadraticCurveTo(150, 174, 150, 184); c.lineTo(146, h - 20); });
+    stroke(c, '#2b3753', 21, () => { c.moveTo(92, 174); c.lineTo(155, 176); c.quadraticCurveTo(164, 176, 164, 187); c.lineTo(161, h - 20); });
+    c.fillStyle = '#17101f'; for (const x of [138, 152]) { c.beginPath(); c.moveTo(x, h - 2); c.lineTo(x, h - 13); c.quadraticCurveTo(x + 10, h - 19, x + 20, h - 13); c.quadraticCurveTo(x + 36, h - 10, x + 36, h - 2); c.fill(); }
+    // The jumper: a straight back, a rounded shoulder, and a hem that folds over the lap.
+    lit(c, '#8c2f3a', () => {
+      c.moveTo(91, 93); c.quadraticCurveTo(76, 97, 72, 116); c.quadraticCurveTo(67, 146, 71, 178); c.quadraticCurveTo(72, 187, 82, 187);
+      c.lineTo(104, 187); c.quadraticCurveTo(122, 186, 121, 170); c.quadraticCurveTo(128, 136, 118, 110); c.quadraticCurveTo(115, 98, 107, 93); c.closePath();
+    });
+    stroke(c, '#74242f', 5, () => { c.moveTo(77, 184); c.lineTo(106, 184); c.quadraticCurveTo(118, 183, 118.5, 171); });
+    // The collar goes in front of the neck.
+    stroke(c, '#a63a46', 8, () => { c.moveTo(91, 94); c.quadraticCurveTo(99, 99, 108, 94); });
+  });
+  for (const [name, open] of [['home.wren.head', false], ['home.wren.look', true]] as const) add(name, 90, 90, (c) => {
+    // Neck at 40,78.
+    c.fillStyle = '#c99a7a'; c.beginPath(); c.roundRect(32, 58, 15, 22, 5); c.fill();
+    c.fillStyle = '#33202b'; c.beginPath(); c.moveTo(56, 20); c.quadraticCurveTo(28, 10, 18, 36); c.quadraticCurveTo(12, 62, 24, 74); c.quadraticCurveTo(40, 72, 40, 50); c.fill();
+    lit(c, '#dcae8d', () => c.ellipse(48, 44, 17, 21, 0, 0, 7), 1.8);
+    c.fillStyle = '#dcae8d'; c.beginPath(); c.ellipse(64, 47, 4.4, 3.6, -0.2, 0, 7); c.fill();
+    c.fillStyle = '#3b2530'; c.beginPath(); c.moveTo(62, 30); c.quadraticCurveTo(56, 15, 36, 18); c.quadraticCurveTo(17, 24, 20, 52); c.quadraticCurveTo(22, 66, 32, 68); c.quadraticCurveTo(38, 54, 37, 42); c.quadraticCurveTo(50, 40, 62, 30); c.fill();
+    if (open) { c.fillStyle = '#3f2a30'; c.beginPath(); c.arc(56, 43, 2.2, 0, 7); c.fill(); c.fillStyle = '#fff'; c.beginPath(); c.arc(56.8, 42.2, 0.8, 0, 7); c.fill(); }
+    else stroke(c, '#5b3d3a', 1.8, () => { c.moveTo(52, 43); c.quadraticCurveTo(56, 40, 60, 43); });
+    stroke(c, '#5b3d3a', 1.5, () => { c.moveTo(52, 37); c.quadraticCurveTo(56, 35, 60, 36.5); }); stroke(c, '#a9645c', 1.8, () => { c.moveTo(53, 55); c.quadraticCurveTo(57, 58, 62, 54); });
   });
 }
 
@@ -590,8 +720,8 @@ function scenery(add: Add, at: (n: string) => string, p: Palette) {
  * The loose end of the scarf is not drawn here: scenes/Hero.ts moves it live.
  */
 function figure(c: CanvasRenderingContext2D, pose: Pose, p: Palette) {
-  const { legs = [-3, 3], lift = [0, 0], lean = 1, arm = 0, flare = 0, sink = 0, hand, sit } = pose;
-  const x = 32, foot = PLAYER_ART.foot, hip = foot - 9 + sink * 0.5, neck = foot - PLAYER_ART.neck + sink;
+  const { legs = [-3, 3], lift = [0, 0], lean = 1, arm = 0, flare = 0, sink = 0, nod = 0, shrug = 0, hand, sit } = pose;
+  const x = 32, foot = PLAYER_ART.foot, hip = foot - 9 + sink * 0.5, neck = foot - PLAYER_ART.neck + sink - shrug;
   const outline = (path: () => void, fill: string) => {
     c.beginPath(); path(); c.strokeStyle = 'rgba(255,226,170,.8)'; c.lineWidth = 2.4; c.stroke(); c.fillStyle = fill; c.fill();
   };
@@ -613,11 +743,17 @@ function figure(c: CanvasRenderingContext2D, pose: Pose, p: Palette) {
   c.strokeStyle = p.ink; c.lineWidth = 6; c.beginPath(); c.moveTo(x + lean, neck + 4);
   if (hand === 'back') c.quadraticCurveTo(x - 9, neck + 8, x - 7, neck + 14);
   else if (hand === 'up') c.lineTo(x + 5, neck - 17);
+  else if (hand === 'belly') { c.quadraticCurveTo(x - 7, neck + 13, x + 5, foot - PLAYER_ART.neck + 17); }
+  else if (hand === 'eye') { c.lineTo(x + 11, neck + 6); c.lineTo(x + 9 + lean, neck - 5); }
   else if (flare > 9) { c.moveTo(x - 17, neck - 1); c.quadraticCurveTo(x + lean, neck + 7, x + 20, neck - 2); }
   else c.quadraticCurveTo(x + 2 + Math.sin(arm) * 6, neck + 4 + Math.cos(arm) * 5, x + 2 + Math.sin(arm) * 13, neck + 4 + Math.cos(arm) * 11);
   c.stroke();
   c.strokeStyle = p.balloon; c.lineWidth = 4; c.beginPath(); c.moveTo(x - 4 + lean, neck + 0.5); c.lineTo(x + 6 + lean, neck + 0.5); c.stroke();
+  c.save(); c.translate(x + lean, neck - 1); c.rotate(nod); c.translate(-x - lean, 1 - neck);
   outline(() => { c.arc(x + 1 + lean, neck - 7.5, 7, 0, 7); }, p.ink);
   c.fillStyle = p.trimB; c.beginPath(); c.ellipse(x + lean, neck - 11.5, 9, 4.6, -0.08, 0, 7); c.fill();
   c.fillStyle = p.ink; c.beginPath(); c.roundRect(x + 3 + lean, neck - 10.5, 9.5, 2.6, 1.3); c.fill();
+  c.restore();
+  // The hand is in front of his face.
+  if (hand === 'eye') { c.strokeStyle = p.coat; c.lineWidth = 5.4; c.beginPath(); c.moveTo(x + 11, neck + 6); c.lineTo(x + 8.5 + lean, neck - 5); c.stroke(); }
 }

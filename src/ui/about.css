@@ -1,0 +1,22 @@
+@import '@fontsource/alegreya/400.css';
+@import '@fontsource/alegreya/700.css';
+@import '@fontsource/rye/400.css';
+body { margin: 0; background: #1f1429; color: #fbe6c2; font: 400 1.2rem/1.6 Alegreya, Georgia, serif; }
+main { max-width: 42rem; margin: 0 auto; padding: 3rem 1.25rem 4rem; }
+header { text-align: center; }
+h1, .name { font-family: Rye, Georgia, serif; font-weight: 400; color: #fff0d2; line-height: 1.15; }
+h1 { font-size: clamp(2rem, 7vw, 3.2rem); margin: .3em 0; }
+.name { margin: 0; color: #ffdf9a; }
+.lead { font-size: 1.35rem; }
+h2 { margin: 2.2em 0 .3em; font-size: 1.7rem; line-height: 1.2; color: #ffdf9a; }
+h3 { margin: 1.6em 0 .3em; font-size: 1.25rem; }
+p, ul { margin: .6em 0; }
+li { margin: .4em 0; }
+a { color: #ffb9a3; }
+img { display: block; width: 100%; height: auto; margin-top: 2rem; border-radius: 12px; }
+.play { display: inline-block; margin: .6em 0; padding: .55em 1.4em; border-radius: 99px; background: #b93c37; color: #fff3dc; font-weight: 700; text-decoration: none; }
+.play:hover { background: #a5322e; }
+:focus-visible { outline: 3px solid #ffdf9a; outline-offset: 3px; }
+details { margin: 1em 0; padding: .8em 1.1em; border: 1px solid #6b4d78; border-radius: 12px; }
+summary { cursor: pointer; font-weight: 700; }
+footer { margin-top: 3.5rem; text-align: center; }

@@ -1,0 +1,58 @@
+{
+  "id": "/",
+  "name": "Gets You Every Time",
+  "short_name": "Gets You",
+  "description": "A free browser platformer about a carnival, a runaway red balloon and floors you cannot trust. Five short chapters, one story. Nothing to install.",
+  "start_url": "./",
+  "scope": "./",
+  "display": "fullscreen",
+  "orientation": "landscape",
+  "background_color": "#1f1429",
+  "theme_color": "#1f1429",
+  "icons": [
+    {
+      "src": "icon-192.png",
+      "sizes": "192x192",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png"
+    },
+    {
+      "src": "icon-512.png",
+      "sizes": "512x512",
+      "type": "image/png",
+      "purpose": "maskable"
+    }
+  ],
+  "lang": "en",
+  "categories": [
+    "games",
+    "entertainment"
+  ],
+  "screenshots": [
+    {
+      "src": "play-floor.jpg",
+      "sizes": "1280x720",
+      "type": "image/jpeg",
+      "form_factor": "wide",
+      "label": "The way into the carnival at sunset"
+    },
+    {
+      "src": "play-wheel.jpg",
+      "sizes": "1280x720",
+      "type": "image/jpeg",
+      "form_factor": "wide",
+      "label": "Floating past the big wheel"
+    },
+    {
+      "src": "play-lake.jpg",
+      "sizes": "1280x720",
+      "type": "image/jpeg",
+      "form_factor": "wide",
+      "label": "Crossing the lake at dusk"
+    }
+  ]
+}

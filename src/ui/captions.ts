@@ -14,6 +14,8 @@ export class Captions {
   private queue: LineId[] = [];
   /** Shows who is speaking. SPOILER: only after the story has been finished once, and in its ending. */
   names = false;
+  /** The last thing said. The pause menu repeats it, for anyone who was busy jumping. */
+  last = '';
   constructor(el: HTMLElement) { this.el = el; }
   /** Shows a line at once, whatever else is up. For scenes that keep their own time. */
   say(id: LineId): void { this.queue = []; this.show(id); }
@@ -42,7 +44,7 @@ export class Captions {
   private show(id: LineId): void {
     const { text, speaker } = LINES[id];
     this.now = id;
-    this.el.textContent = text;
+    this.el.textContent = this.last = text;
     if (this.names) {
       const who = document.createElement('b');
       who.textContent = speaker === 'wren' ? 'Wren' : 'Tomas';

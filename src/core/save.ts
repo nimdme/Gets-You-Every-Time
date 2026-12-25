@@ -1,4 +1,4 @@
-export interface Settings { slow: boolean; reducedMotion: boolean; shake: boolean; net: boolean; music: number; sound: number }
+export interface Settings { slow: boolean; reducedMotion: boolean; shake: boolean; buzz: boolean; net: boolean; music: number; sound: number }
 export interface Save {
   version: 1;
   room: number;
@@ -14,12 +14,13 @@ export interface Save {
   finished: boolean;
   settings: Settings;
 }
+/** The game's first name. Changing it would lose everybody's place. */
 const KEY = 'visiting-hours';
 type Store = Pick<Storage, 'getItem' | 'setItem'>;
 
 export const freshSave = (settings?: Settings, finished = false): Save => ({
   version: 1, room: 0, attempt: 0, lanterns: [], bench: -1, falls: 0, chapterDone: 0, finished,
-  settings: settings ?? { slow: false, reducedMotion: false, shake: true, net: false, music: 0.6, sound: 0.8 },
+  settings: settings ?? { slow: false, reducedMotion: false, shake: true, buzz: true, net: false, music: 0.6, sound: 0.8 },
 });
 
 const count = (v: unknown) => (Number.isInteger(v) && (v as number) >= 0 ? (v as number) : 0);
@@ -38,7 +39,7 @@ export function loadSave(store: Store, rooms: number): Save {
       bench: Number.isInteger(raw.bench) ? raw.bench : -1,
       falls: count(raw.falls), chapterDone: count(raw.chapterDone), finished: flag(raw.finished, false),
       settings: {
-        slow: flag(s.slow, false), reducedMotion: flag(s.reducedMotion, false), shake: flag(s.shake, true), net: flag(s.net, false),
+        slow: flag(s.slow, false), reducedMotion: flag(s.reducedMotion, false), shake: flag(s.shake, true), buzz: flag(s.buzz, true), net: flag(s.net, false),
         music: level(s.music, 0.6), sound: level(s.sound, 0.8),
       },
     };

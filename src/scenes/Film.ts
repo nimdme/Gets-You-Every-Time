@@ -5,6 +5,10 @@ export class Film {
   time = 0;
   /** Cannot be passed by pressing jump. The pause menu can still skip it. */
   locked = false;
+  /** The player walks in this one, so a phone keeps its buttons. In all others they are put away. */
+  steps = false;
+  /** The scene waits here, still moving, until this is taken away. */
+  hold: number | null = null;
   private cues: Cue[];
   private each: (t: number, secs: number) => void;
   private length: number;
@@ -18,7 +22,7 @@ export class Film {
   }
   update(secs: number): void {
     if (this.over) return;
-    this.time += secs;
+    this.time = this.hold === null ? this.time + secs : Math.min(this.time + secs, Math.max(this.time, this.hold));
     while (this.cues.length && this.cues[0]!.at <= this.time) this.cues.shift()!.run();
     if (this.time >= this.length) { this.skip(); return; }
     this.each(this.time, secs);

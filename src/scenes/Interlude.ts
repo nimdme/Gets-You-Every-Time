@@ -19,7 +19,7 @@ const TALK: Record<number, { hill: LineId[]; road?: LineId }> = {
   2: { hill: ['hill.word', 'hill.carry', 'hill.late'], road: 'mid.open' },
   // Nobody says anything on this hill.
   3: { hill: [], road: 'wheel.open' },
-  4: { hill: ['hill.who', 'hill.plenty'], road: 'off.open' },
+  4: { hill: ['hill.plenty'], road: 'off.open' },
   5: { hill: [], road: 'home.open' },
 };
 const FIRST = 6, GAP = 6.4;
