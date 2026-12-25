@@ -26,3 +26,8 @@ coverage/
 *.swp
 .DS_Store
 Thumbs.db
+
+# Private notes, kept only on this computer
+/docs/
+/art/README.md
+/art/drawn/LIST.md

@@ -60,7 +60,7 @@ Phones play it sideways and full screen. On an iPhone, add it to the home screen
 Then read **[the story behind it](https://getsyoueverytime.nven.me/about/)**. Please play first.
 
 > [!WARNING]
-> This repository gives away the ending, above all `docs/`, `art/` and `src/content/`.
+> This repository gives away the ending, above all `art/` and `src/content/`.
 
 <br>
 
@@ -92,8 +92,7 @@ pnpm dev
 | `src/content` | Rooms and every spoken line |
 | `src/scenes` | Drawing, the opening, the walks and the ending |
 | `src/audio` | The tune and its arrangements |
-| `art` | Every picture, and [how to replace one](art/README.md) |
-| `docs` | The full story |
+| `art` | Every picture. A new one with the same name in `art/custom` replaces the one in `art/drawn` |
 
 **Hosting.** The game is a folder of plain files, hosted on Cloudflare. The build command is `pnpm build` and the output folder is `dist`.
 
