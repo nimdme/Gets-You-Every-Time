@@ -43,6 +43,13 @@ async function skipForeword(page: Page, skip: () => Promise<void>) {
   await expect(page.locator('#words')).not.toHaveClass(/on/);
   expect(await page.evaluate(() => window.__game.scene.mode)).toBe('film');
 }
+/** Which chapters' scenery is in memory, and whether anything shown has lost its picture. */
+const scenery = (page: Page) => page.evaluate(() => {
+  const s = window.__game.scene, lost: string[] = [];
+  const look = (list: any[]) => { for (const o of list) { if (o.texture?.key === '__MISSING' || (o.texture && !o.texture.manager)) lost.push(o.type); if (o.list) look(o.list); } };
+  look(s.children.list);
+  return { chapters: [...new Set(s.textures.getTextureKeys().map((k) => /^ch(\d)\./.exec(k)?.[1]).filter(Boolean))].sort().join(), lost };
+});
 const saved = (page: Page) => page.evaluate(() => JSON.parse(localStorage.getItem('visiting-hours')!));
 
 rooms.forEach(([id, { attempt, replay }], i) => {
@@ -219,6 +226,7 @@ test('Chapter 1 leads through the hill into Chapter 2', async ({ page }) => {
   }
   await expect.poll(() => page.evaluate(() => window.__game.scene.mode), { timeout: 15_000 }).toBe('play');
   expect(await saved(page)).toMatchObject({ room: 5, falls: 9, chapterDone: 1 });
+  expect(await scenery(page)).toEqual({ chapters: '2', lost: [] });
 });
 
 test('the ending counts the real falls, cannot be skipped by accident, and starts everything over', async ({ page }) => {
@@ -267,6 +275,7 @@ test('the ending counts the real falls, cannot be skipped by accident, and start
   await expect(page.locator('#words')).toHaveText('He forgot my name.');
   await film(16);
   await expect(page.locator('#words')).toHaveText('He never forgot to look for me.');
+  expect(await scenery(page)).toEqual({ chapters: '1', lost: [] });
   await film(400);
   // What it is, how to visit, and where to find help. It stays until the player is done.
   await expect(page.getByRole('heading', { name: 'About dementia' })).toBeVisible();

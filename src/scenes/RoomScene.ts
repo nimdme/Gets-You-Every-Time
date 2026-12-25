@@ -1,8 +1,9 @@
 import Phaser from 'phaser';
-import { HOPS, makeTextures, PAIR, PAPER, RES, seeded, TALL, WALK_FRAMES } from '../art/textures.ts';
+import { dropTextures, HOPS, LITE, makeTextures, PAIR, PAPER, RES, seeded, TALL, WALK_FRAMES } from '../art/textures.ts';
 import { ODDITIES } from '../content/oddities.ts';
 import { FALL_LINES, IDLE_LINES, LATE_FALL_LINES, TUMBLE_LINES, type LineId } from '../content/story.ts';
 import { ROOMS } from '../content/rooms/index.ts';
+import { Pace } from '../core/pace.ts';
 import { TILE } from '../core/room.ts';
 import { DT, HANG, MOVE, PLAYER, Sim, type Block, type SimEvent } from '../core/sim.ts';
 import type { Input, Point, RoomDef } from '../core/types.ts';
@@ -116,6 +117,11 @@ export class RoomScene extends Phaser.Scene {
   /** A room has been built but not drawn yet. */
   private fresh = false;
   private titleAt = 0;
+  /** How finely the picture is drawn. It starts at RES and comes down on a slow machine. */
+  sharp = RES;
+  private last = 0;
+  // Pictures and tests in a browser that is being driven should not change by themselves, unless `?pace` asks for it.
+  private pace = new Pace(LITE || RES < 2 || (import.meta.env.DEV && navigator.webdriver && !new URLSearchParams(location.search).has('pace')) ? [RES] : [2, 1.5, 1]);
   /** True on the hill and the road, where there is no balloon to catch. */
   staged = false;
 
@@ -303,6 +309,8 @@ export class RoomScene extends Phaser.Scene {
     this.view.zoom = 1;
     this.aim(1, true);
     this.fresh = true;
+    // Memory matters on phones. By now nothing shows the scenery of an earlier chapter.
+    dropTextures(this, [def.chapter, blend?.to ?? def.chapter]);
   }
 
   toTitle(): void {
@@ -381,11 +389,21 @@ export class RoomScene extends Phaser.Scene {
     const held = this.host.controls.read();
     if (this.host.menu.open && this.mode !== 'title') return;
     const secs = Math.min(ms / 1000, 0.1);
+    const now = performance.now(), sharp = this.pace.frame(now - this.last);
+    this.last = now;
+    if (sharp) this.sharpen(sharp);
     this.world_(secs, held);
     // A new room was built after the picture was drawn. Draw it now, or its bare pieces show for one frame, beside the curtain.
     if (this.fresh) { this.fresh = false; this.world_(DT, held); }
     // Last, so that it follows the picture it covers.
     if (this.tunnel && !this.tunnel.update(secs)) { this.tunnel = null; if (this.mode === 'arrive' || this.mode === 'play') this.greet(); }
+  }
+  /** Draws the same view with more or fewer pixels. The page stretches it to fit. */
+  private sharpen(to: number): void {
+    const cam = this.cameras.main, { x, y } = cam.midPoint, zoom = cam.zoom / this.sharp;
+    this.sharp = to;
+    this.scale.resize(960 * to, 540 * to);
+    cam.setZoom(zoom * to).centerOn(x, y);
   }
   private world_(secs: number, held: Input): void {
     this.host.tick(secs);
@@ -488,7 +506,7 @@ export class RoomScene extends Phaser.Scene {
 
   private react(e: SimEvent): void {
     const { audio, captions, save } = this.host, { player: p, blocks } = this.sim.state;
-    const shake = (ms: number, by: number) => { if (save.settings.shake && !this.calm) this.cameras.main.shake(ms, by / 4); }; // Phaser scales this by the zoom.
+    const shake = (ms: number, by: number) => { if (save.settings.shake && !this.calm) this.cameras.main.shake(ms, by / 2 / this.sharp); }; // Phaser scales this by the zoom.
     const x = p.x + PLAYER.w / 2, y = p.y + PLAYER.h;
     switch (e.type) {
       case 'wrap':
@@ -575,7 +593,7 @@ export class RoomScene extends Phaser.Scene {
     this.view.y = snap ? y : this.view.y + (y - this.view.y) * (1 - Math.exp(-secs * 5));
     this.view.x = Phaser.Math.Clamp(this.view.x, hw, cols * TILE - hw);
     this.view.y = Phaser.Math.Clamp(this.view.y, hh, rows * TILE - hh);
-    this.cameras.main.setZoom(RES * this.view.zoom).centerOn(this.view.x, this.view.y);
+    this.cameras.main.setZoom(this.sharp * this.view.zoom).centerOn(this.view.x, this.view.y);
   }
 
   /** `k` blends the last two ticks so motion is smooth on any screen. */

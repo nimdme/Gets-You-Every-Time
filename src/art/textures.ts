@@ -48,6 +48,14 @@ for (let i = 0; i < RUN_FRAMES; i++) {
 }
 export const PLAYER_ART = { w: 64, h: 62, foot: 58, neck: 28 };
 
+/** Lets go of the scenery of every chapter but these. Nothing may still be showing it. It is drawn again if it is needed. */
+export function dropTextures(scene: Phaser.Scene, keep: number[]): void {
+  for (const key of scene.textures.getTextureKeys()) {
+    const chapter = /^ch(\d)\./.exec(key)?.[1];
+    if (chapter && !keep.includes(Number(chapter))) scene.textures.remove(key);
+  }
+}
+
 export function makeTextures(scene: Phaser.Scene, chapter: number): void {
   const p = PALETTES[chapter]!;
   const add = (key: string, w: number, h: number, draw: Draw, res = RES) => {
