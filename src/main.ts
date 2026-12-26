@@ -9,7 +9,7 @@ import { loadCustom } from './art/custom.ts';
 import { LITE, RES } from './art/textures.ts';
 import { Game } from './game.ts';
 
-// Signs and drawings are drawn to a canvas, so their fonts have to be ready first.
+// the signs are drawn on a canvas, so wait for the fonts
 await Promise.all([loadCustom(), Promise.race([
   Promise.all(['16px Rye', '16px "Gochi Hand"', 'italic 500 16px Alegreya'].map((f) => document.fonts.load(f))),
   new Promise((r) => setTimeout(r, 2000))])]);

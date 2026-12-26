@@ -5,16 +5,14 @@ const KEYS: Record<string, keyof Input> = {
   ArrowUp: 'jump', KeyW: 'jump', Space: 'jump', KeyZ: 'jump',
 };
 
-/** Combines keyboard, touch buttons and gamepad into one set of held inputs. */
 export class Controls {
   private keys = new Set<string>();
   private touch = new Map<number, keyof Input>();
   private padPrev = new Set<string>();
   onPause = () => {};
-  /** E, or the top button of a gamepad: moves a story scene along. */
   onSkip = () => {};
   onMenu: (action: 'up' | 'down' | 'left' | 'right' | 'ok' | 'back') => void = () => {};
-  /** While a menu is open, keys belong to the menu. */
+  // menus get the keys while one is open
   menuOpen = false;
 
   private readonly buttons: HTMLElement;
@@ -31,7 +29,7 @@ export class Controls {
     const at = (e: PointerEvent) => (document.elementFromPoint(e.clientX, e.clientY) as HTMLElement | null)?.dataset.input as keyof Input | undefined;
     const update = (e: PointerEvent) => {
       const b = at(e), was = this.touch.get(e.pointerId);
-      // A thumb that slips off a button still holds it. It can slide between left and right, but not to jump.
+      // still counts as held if your thumb slips off
       if (b && (!was || (b !== 'jump' && was !== 'jump'))) this.touch.set(e.pointerId, b);
       this.paint(touchRoot);
     };
@@ -42,7 +40,6 @@ export class Controls {
       if (el.hasPointerCapture(e.pointerId)) el.releasePointerCapture(e.pointerId);
       update(e);
     });
-    // Sliding a thumb between left and right should just work.
     addEventListener('pointermove', (e) => { if (this.touch.has(e.pointerId)) update(e); });
     for (const end of ['pointerup', 'pointercancel'] as const) {
       addEventListener(end, (e) => { this.touch.delete(e.pointerId); this.paint(touchRoot); });
@@ -55,7 +52,7 @@ export class Controls {
   }
   release(): void { this.keys.clear(); this.touch.clear(); this.paint(this.buttons); }
 
-  /** Call once per frame. */
+  // once per frame
   read(): Input {
     const out: Input = { left: false, right: false, jump: false };
     for (const k of this.keys) out[KEYS[k]!] = true;

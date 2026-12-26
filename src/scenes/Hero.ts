@@ -6,11 +6,12 @@ const STRIDE = 58;
 
 export interface HeroLook { frame: string; x: number; y: number; face: number; tilt?: number; scale?: number; alpha?: number }
 
-/** Draws the player: poses, springy squash, paper-turns and a scarf that trails behind. */
 export class Hero {
   readonly img: Phaser.GameObjects.Image;
   private scarf: Phaser.GameObjects.Graphics;
   private rope: { x: number; y: number; px: number; py: number }[] = [];
+  // his coat is on inside out
+  inside = false;
   private squash = 0;
   private squashSpeed = 0;
   private turn = 1;
@@ -25,12 +26,12 @@ export class Hero {
   setDepth(d: number): void { this.img.setDepth(d); this.scarf.setDepth(d - 1); }
   setVisible(v: boolean): void { this.img.setVisible(v); this.scarf.setVisible(v); }
 
-  /** Positive flattens the body, negative stretches it. It springs back by itself. */
+  // positive squashes, negative stretches
   kick(amount: number): void { this.squashSpeed += amount * 14; }
-  /** Call after moving the player somewhere new, so the scarf does not whip across the screen. */
+  // call this after moving the player somewhere else, or the scarf whips across the screen
   settle(x: number, y: number): void { this.rope = []; this.last = { x, y }; this.squash = this.squashSpeed = this.tilt = 0; }
 
-  /** The run cycle follows distance covered, so feet never slide. */
+  // goes by distance, so the feet never slide
   runFrame(): string { return `run${Math.floor((this.walked / STRIDE) * RUN_FRAMES) % RUN_FRAMES}`; }
 
   update(look: HeroLook, secs: number, time: number, calm: boolean): void {
@@ -48,7 +49,7 @@ export class Hero {
     this.turn += (face - this.turn) * Math.min(1, secs * 18);
     const flat = Math.abs(this.turn) < 0.18 ? 0.18 * (face < 0 ? -1 : 1) : this.turn;
     this.tilt += (tilt - this.tilt) * Math.min(1, secs * 12);
-    this.img.setTexture(`player.${frame}`).setPosition(x, y + 1).setRotation(this.tilt).setAlpha(alpha)
+    this.img.setTexture(`player.${this.inside ? 'in.' : ''}${frame}`).setPosition(x, y + 1).setRotation(this.tilt).setAlpha(alpha)
       .setScale((flat * (1 + s * 0.8 - breathe) * size) / RES, ((1 - s + breathe) * size) / RES);
     this.drawScarf(x - this.turn * 3 * size, y - PLAYER_ART.neck * size * (1 - s) + (frame === 'sit' ? 9 * size : 0) + (frame === 'crouch' ? 5 : 0), secs, time, size, alpha, calm);
   }

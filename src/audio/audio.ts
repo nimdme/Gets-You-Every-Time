@@ -1,18 +1,24 @@
-import { arrange, BEATS, chordAt, CREDITS_MUSIC, ECHO, LAST, PACE, PARADE, parade, returning, shade, type Note, type Phrase } from './score.ts';
+import { arrange, BEATS, chordAt, ECHO, PACE, PARADE, parade, returning, shade, type Note } from './score.ts';
+import { explode, loadFireworks, rise, type Bank } from './fireworks.ts';
 import { echo, hz, sing } from './voices.ts';
 
-/**
- * `clock`: only a clock ticks. `hush`: the accompaniment alone, far off. `tune`: all of it.
- * `found`: the melody alone. `room`: a clock once a second. `still`: nothing at all.
- * `parade`: everybody, for the credits. `record`: the recording, if that is chosen for them, and nothing else.
- */
 export type Mood = 'clock' | 'hush' | 'tune' | 'found' | 'room' | 'still' | 'parade' | 'record';
 const LEVEL: Record<Mood, number> = { clock: 0, hush: 0.55, tune: 1, found: 0.9, room: 0, still: 0, parade: 0.85, record: 0 };
-/** "Home Was You" by Scott Buckley, CC BY 4.0, shortened so that its piano ending begins as they step out of the last tent. It must be credited in full. */
-const RECORDING = new URL('./home-was-you.mp3', import.meta.url).href;
+// All of these are the tune of the game, played by scripts/compose.ts and timed to cues.ts.
+const RECORDING = new URL('./parade.mp3', import.meta.url).href;
+// the last scene, and the still water
+const PIECES = {
+  water: new URL('./water.mp3', import.meta.url).href,
+  looking: new URL('./looking.mp3', import.meta.url).href, waiting: new URL('./waiting.mp3', import.meta.url).href,
+  found: new URL('./found.mp3', import.meta.url).href, mornings: new URL('./mornings.mp3', import.meta.url).href,
+};
+export type Piece = keyof typeof PIECES;
+const PIECE_LEVEL = 0.95;
+// the part of `waiting` that repeats, in seconds
+const LOOP = [4, 12] as const;
 const RECORD_LEVEL = 0.9;
 
-/** The shortest sound file there is, with nothing in it. */
+// an empty wav
 const silence = () => {
   const n = 800, v = new DataView(new ArrayBuffer(44 + n)), text = (at: number, t: string) => [...t].forEach((c, i) => v.setUint8(at + i, c.charCodeAt(0)));
   text(0, 'RIFF'); v.setUint32(4, 36 + n, true); text(8, 'WAVEfmt '); v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
@@ -21,7 +27,6 @@ const silence = () => {
   return URL.createObjectURL(new Blob([v.buffer], { type: 'audio/wav' }));
 };
 
-/** All sound except the recording is generated. The music itself is written in score.ts. */
 export class Audio {
   private ctx: AudioContext | null = null;
   private music!: GainNode;
@@ -34,7 +39,6 @@ export class Audio {
   private playing = 1;
   private notes: Note[] = [];
   private wet!: GainNode;
-  /** Louder the higher the player climbs. */
   private high!: GainNode;
   private height = 1;
   private record: HTMLAudioElement | null = null;
@@ -46,12 +50,11 @@ export class Audio {
   private next: number | null = null;
   private levels = { music: 0.6, sound: 0.8 };
 
-  /** Browsers only allow sound after the player presses something. */
+  // browsers won't play anything until you press something
   start(): void {
     this.unlock();
     if (this.ctx) { this.resume(); return; }
     try { this.ctx = new AudioContext(); } catch { return; }
-    // Only there to catch sudden peaks. A stronger one makes the music duck and swell by itself.
     const out = this.ctx.createDynamicsCompressor();
     out.threshold.value = -9; out.knee.value = 9; out.ratio.value = 5; out.attack.value = 0.004; out.release.value = 0.2;
     out.connect(this.ctx.destination);
@@ -74,11 +77,12 @@ export class Audio {
     this.music.gain.value = music * 0.5;
     this.sound.gain.value = sound * 0.7;
   }
-  /** A phone may stop the sound for a call or a locked screen, and gives it back only after a press. */
+  // phones cut the sound for calls and the lock screen, and need another press to bring it back
   wake(): void { if (this.ctx && (this.ctx.state !== 'running' || (this.mood === 'record' && this.record?.paused && !this.record.ended))) this.resume(); }
-  /** Phones only play a recording that was first started by a press. The credits come long after one, so this plays a moment of nothing. */
+  // phones only play a recording if a press started it, and the credits are long after the last press.
+  // So play a bit of silence now.
   private unlock(): void {
-    if (this.record || CREDITS_MUSIC === 'waltz') return;
+    if (this.record) return;
     this.record = new window.Audio(silence());
     this.record.play().catch(() => {});
   }
@@ -90,7 +94,7 @@ export class Audio {
     const ctx = this.ctx!;
     if (ctx.state !== 'running') return;
     const sounding = LEVEL[this.mood] > 0 || this.tune.gain.value > 0.02;
-    // After a long stall, carry on from here. Late notes must not all sound at once.
+    // if the tab stalled, skip ahead instead of playing all the late notes at once
     if (this.nextAt < ctx.currentTime) this.nextAt = ctx.currentTime + 0.05;
     while (this.nextAt < ctx.currentTime + 0.4) {
       const b = this.beat % BEATS;
@@ -102,12 +106,10 @@ export class Audio {
       }
       if (b === 0 || !this.notes.length) this.notes = arrange(this.playing, Math.floor(this.beat / BEATS));
       const pace = this.mood === 'found' ? 0.62 : this.mood === 'room' ? 1 / 3 : this.mood === 'parade' ? PARADE : PACE[this.playing]!;
-      if (sounding && this.mood !== 'room' && this.mood !== 'still') for (const n of this.mood === 'found' ? returning() : this.mood === 'parade' ? parade(this.party) : this.notes) {
+      if (sounding && this.mood !== 'room' && this.mood !== 'still') for (const n of this.mood === 'found' ? returning() : this.mood === 'parade' ? parade(3) : this.notes) {
         if (Math.floor(n.at) !== b || (this.mood === 'hush' && n.tune)) continue;
         sing(ctx, n.high ? this.high : this.tune, n.voice, n.midi, this.nextAt + (n.at - b) * pace, n.len * pace, n.gain);
       }
-      // A wall clock and, now and then, a distant trolley. They do not belong at a carnival.
-      // They keep the waltz's time, and the trolley only passes when the tune is not playing.
       if (b % 3 === 0 && !['record', 'still', 'parade'].includes(this.mood)) this.hiss(this.nextAt, 0.02, this.mood === 'room' && b % 6 ? 2700 : 3400, 0.03, this.music);
       if ((this.mood === 'clock' || this.mood === 'hush') && b === 31) for (let i = 0; i < 9; i++) this.hiss(this.nextAt + i * 0.13, 0.05, 700 + (i % 3) * 240, 0.05, this.music);
       this.nextAt += pace;
@@ -126,27 +128,26 @@ export class Audio {
     g.gain.setValueAtTime(gain, at); g.gain.exponentialRampToValueAtTime(0.0001, at + len);
     o.connect(g).connect(this.sound); o.start(at); o.stop(at + len);
   }
-  /** Changes to a chapter's version of the tune at the start of a bar, never in the middle of one. */
   chapter(n: number): void { this.next = n; }
-  /** The only way the music changes. It always fades, so two moods never play over each other. */
+  // always change the music through here, or two moods end up playing together
   setMood(mood: Mood): void {
-    if ((this.mood === 'clock' || mood === 'found' || mood === 'parade' || this.mood === 'record') && mood !== this.mood) this.beat = 0;
+    if ((this.mood === 'clock' || mood === 'found' || mood === 'parade' || this.mood === 'record' || this.mood === 'still') && mood !== this.mood) this.beat = 0;
     if (this.mood === 'record' && mood !== 'record') this.endRecord(1.2);
     if (mood === 'record' && this.mood !== 'record') this.startRecord();
-    if (mood !== 'room' && mood !== 'still') this.hushPhrase(1);
+    if (mood !== 'room' && mood !== 'still') this.quiet(1);
     this.mood = mood;
     if (mood === 'parade') this.wet?.gain.setTargetAtTime(0.14, this.ctx?.currentTime ?? 0, 0.6);
     this.level(LEVEL[mood], mood === 'tune' ? 0.5 : mood === 'still' ? 0.1 : 0.9);
   }
-  /** In a climb, how far up the player is, from 0 to 1. The music thins out again when they fall. */
+  // 0 at the bottom, 1 at the top
   climb(height: number): void {
     if (Math.abs(height - this.height) < 0.03) return;
     const falling = height < this.height;
     this.height = height;
     if (this.ctx) this.high.gain.setTargetAtTime(height, this.ctx.currentTime, falling ? 0.25 : 1.2);
   }
-  /** Starts loading the recording, so it is ready when the credits need it. */
   prepare(): void {
+    for (const name of Object.keys(PIECES) as Piece[]) this.fetch(name);
     const el = this.record;
     if (!el || !this.ctx || this.prepared) return;
     this.prepared = true;
@@ -161,24 +162,64 @@ export class Audio {
     clearTimeout(this.recordStop);
     this.record.currentTime = 0;
     this.fadeRecord(RECORD_LEVEL, 0.5);
-    // If it cannot be played, the waltz takes its place.
+    // couldn't play it, use the waltz
     this.record.play().catch(() => { if (this.mood === 'record' && this.ctx?.state === 'running') this.setMood('parade'); });
   }
-  /** How many join in the parade, from 0 to 4. Heard from the next beat. */
-  party = 0;
-  /** Starts whichever music was chosen for the credits. */
-  creditsMusic(): void { this.setMood(CREDITS_MUSIC === 'waltz' ? 'parade' : 'record'); }
-  private phraseOut: GainNode | null = null;
-  private hushPhrase(secs: number): void { if (this.ctx && this.phraseOut) this.phraseOut.gain.setTargetAtTime(0, this.ctx.currentTime, secs / 3); this.phraseOut = null; }
-  /** Plays a few bars of the last scene, starting now. */
-  phrase(name: Phrase): void {
-    if (this.ctx?.state !== 'running') return;
-    const ctx = this.ctx, { pace, notes } = LAST[name], out = (this.phraseOut = ctx.createGain()), at = ctx.currentTime + 0.06;
-    out.connect(this.music); out.connect(this.wet);
-    this.wet.gain.setTargetAtTime(0.32, at, 0.1);
-    for (const n of notes) sing(ctx, out, n.voice, n.midi, at + n.at * pace, n.len * pace, n.gain);
+  private bank: Bank | null = null;
+  private banking = false;
+  // Fetch them before they are needed. Until they are here, or without a network, there is the old small burst.
+  readyFireworks(): void {
+    if (!this.ctx || this.bank || this.banking) return;
+    this.banking = true;
+    loadFireworks(this.ctx, this.sound).then((b) => { this.bank = b; }).catch(() => {}).finally(() => { this.banking = false; });
   }
-  /** Lets the recording fade away over about `secs` seconds. */
+  // far: 0 to 1, pan: -1 to 1
+  firework(far: number, pan = 0): void {
+    if (this.ctx?.state !== 'running') return;
+    this.duck();
+    if (this.bank) explode(this.ctx, this.bank, { far, pan }); else if (far < 0.6) this.play('burst');
+  }
+  rocket(pan = 0): void {
+    if (this.ctx?.state !== 'running') return;
+    if (this.bank) rise(this.ctx, this.bank, { pan }); else this.play('whistle');
+  }
+  private bytes = new Map<Piece, Promise<ArrayBuffer>>();
+  private piece: { name: Piece; out: GainNode; source: AudioBufferSourceNode | null } | null = null;
+  private fetch(name: Piece): Promise<ArrayBuffer> {
+    let p = this.bytes.get(name);
+    if (!p) { p = fetch(PIECES[name]).then((r) => { if (!r.ok) throw new Error(`${r.status}`); return r.arrayBuffer(); }); p.catch(() => this.bytes.delete(name)); this.bytes.set(name, p); }
+    return p;
+  }
+  // so it is there when it is needed
+  ready(name: Piece): void { this.fetch(name).catch(() => {}); }
+  // The last scene and the still water. If the recording is late, it joins in where it should be by now.
+  // instead: what to play if it cannot be fetched
+  scene(name: Piece, instead?: Mood): void {
+    if (!this.ctx || this.piece?.name === name) return;
+    this.quiet(1.2);
+    const ctx = this.ctx, out = ctx.createGain(), from = ctx.currentTime, now = (this.piece = { name, out, source: null as AudioBufferSourceNode | null });
+    out.gain.value = PIECE_LEVEL;
+    out.connect(this.music);
+    // decoding empties the bytes, so give it a copy
+    void this.fetch(name).then((b) => ctx.decodeAudioData(b.slice(0))).then((buffer) => {
+      if (this.piece !== now) return;
+      const source = (now.source = ctx.createBufferSource()), late = Math.max(0, ctx.currentTime - from);
+      source.buffer = buffer;
+      if (name === 'waiting') { source.loop = true; [source.loopStart, source.loopEnd] = LOOP; }
+      source.connect(out);
+      if (late > 0.15) { out.gain.value = 0; out.gain.setTargetAtTime(PIECE_LEVEL, ctx.currentTime, 0.2); }
+      const at = late > 0.15 ? late : 0;
+      if (name === 'waiting' || at < buffer.duration) source.start(0, name === 'waiting' ? at % LOOP[1] : at);
+    }).catch(() => { if (instead && this.piece === now) this.setMood(instead); });
+  }
+  quiet(secs: number): void {
+    const p = this.piece, ctx = this.ctx;
+    this.piece = null;
+    if (!p || !ctx) return;
+    p.out.gain.cancelScheduledValues(ctx.currentTime);
+    p.out.gain.setTargetAtTime(0, ctx.currentTime, secs / 3);
+    try { p.source?.stop(ctx.currentTime + secs * 2); } catch { /* it never started */ }
+  }
   endRecord(secs: number): void {
     this.fadeRecord(0, secs / 3);
     clearTimeout(this.recordStop);
@@ -194,19 +235,16 @@ export class Audio {
     this.tune.gain.cancelScheduledValues(at);
     this.tune.gain.setTargetAtTime(to, at, secs);
   }
-  /** Lets a big sound through by dipping the tune under it. */
   private duck(): void {
     if (this.mood !== 'tune' || !this.ctx) return;
     this.level(0.45, 0.04);
     this.tune.gain.setTargetAtTime(1, this.ctx.currentTime + 0.45, 0.5);
   }
-  /** Notes of the chord that is sounding now, from low to high. */
   private chord(): number[] {
     if (this.mood === 'clock') return [72, 76, 79, 84, 88, 91].map((m) => shade(this.playing, m));
     const [root, third, fifth] = chordAt(this.playing, Math.floor(((this.beat + BEATS - 1) % BEATS) / 3)), up = root > 54 ? 12 : 24;
     return [root, third, fifth, root + 12, third + 12, fifth + 12].map((m) => m + up);
   }
-  /** One bright note. With music playing, it waits for the beat and stays in the chord. */
   chime(i: number): void {
     if (this.ctx?.state !== 'running') return;
     const notes = this.chord(), now = this.ctx.currentTime;
@@ -219,7 +257,7 @@ export class Audio {
     this.lastChime = at;
     sing(this.ctx, this.music, 'box', notes[(i * 2) % notes.length]!, at, 0.5, 0.17);
   }
-  play(name: 'wind' | 'caught' | 'tumble' | 'crayon' | 'rain' | 'whistle' | 'burst' | 'paper' | 'pop' | 'bell' | 'quack' | 'splash' | 'glide' | 'lantern' | 'bench' | 'crash' | 'door' | 'curtain' | 'jump' | 'land' | 'drop' | 'slide' | 'fall' | 'spring' | 'shove' | 'balloon' | 'done'): void {
+  play(name: 'tick' | 'tock' | 'whoosh' | 'bonk' | 'twang' | 'drum' | 'turn' | 'coat' | 'wind' | 'caught' | 'tumble' | 'crayon' | 'rain' | 'whistle' | 'burst' | 'paper' | 'pop' | 'bell' | 'quack' | 'splash' | 'glide' | 'lantern' | 'bench' | 'crash' | 'door' | 'curtain' | 'jump' | 'land' | 'drop' | 'slide' | 'fall' | 'spring' | 'shove' | 'balloon' | 'done'): void {
     if (this.ctx?.state !== 'running') return;
     const now = this.ctx.currentTime, notes = this.chord();
     if (['done', 'bell', 'burst', 'crash', 'shove'].includes(name)) this.duck();
@@ -229,6 +267,10 @@ export class Audio {
       case 'caught': this.hiss(now, 0.1, 380, 0.5, this.sound); this.sweep(hz(notes[0]! - 12), hz(notes[0]! - 12), 0.8, 0.16); break;
       case 'tumble': this.sweep(80, 32, 0.7, 0.7, 'triangle'); break;
       case 'rain': this.hiss(now, 0.5, 1500, 0.09, this.sound); break;
+      case 'bonk': this.sweep(310, 95, 0.16, 0.5, 'triangle'); this.sweep(720, 240, 0.07, 0.16, 'square'); this.hiss(now, 0.05, 1100, 0.7, this.sound); this.sweep(260, 520, 0.5, 0.07, 'sine', 0.1); break;
+      case 'twang': for (let i = 0; i < 7; i++) this.sweep(i % 2 ? 300 : 390, i % 2 ? 390 : 300, 0.055, 0.2 - i * 0.024, 'triangle', i * 0.05); this.sweep(500, 1250, 0.32, 0.08, 'sine', 0.03); break;
+      case 'tick': case 'tock': this.sweep(name === 'tick' ? 1150 : 860, name === 'tick' ? 700 : 520, 0.05, 0.2, 'triangle'); this.hiss(now, 0.025, 2600, 0.2, this.sound); break;
+      case 'whoosh': for (let i = 0; i < 4; i++) this.hiss(now + i * 0.06, 0.16, 500 + i * 260, 0.18 + i * 0.06, this.sound); break;
       case 'whistle': this.sweep(480, 1500, 0.55, 0.035); break;
       case 'burst': this.sweep(90, 40, 0.5, 0.3, 'triangle'); for (let i = 0; i < 7; i++) this.hiss(now + 0.05 + i * 0.06, 0.05, 3000 + i * 300, 0.16, this.sound); break;
       case 'paper': this.hiss(now, 0.16, 1100, 0.3, this.sound); break;
@@ -248,6 +290,9 @@ export class Audio {
       case 'slide': this.hiss(now, 0.28, 480, 0.6, this.sound); break;
       case 'fall': this.sweep(620, 150, 0.4, 0.2); break;
       case 'spring': this.sweep(140, 720, 0.3, 0.3, 'triangle'); break;
+      case 'drum': this.sweep(150, 62, 0.22, 0.5, 'triangle'); this.hiss(now, 0.05, 420, 0.5, this.sound); break;
+      case 'turn': this.sweep(320, 210, 0.16, 0.12, 'triangle'); this.hiss(now, 0.22, 620, 0.35, this.sound); break;
+      case 'coat': this.hiss(now, 0.3, 780, 0.45, this.sound); break;
       case 'shove': this.sweep(170, 60, 0.18, 0.6, 'square'); this.hiss(now, 0.1, 1400, 0.8, this.sound); break;
       case 'balloon': this.sweep(700, 1100, 0.16, 0.12); break;
       case 'done': notes.slice(0, 4).forEach((m, i) => this.sweep(hz(m), hz(m), 0.5, 0.16, 'sine', i * 0.09)); break;

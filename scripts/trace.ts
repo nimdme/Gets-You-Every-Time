@@ -1,4 +1,5 @@
-// Prints where the saved solution goes: node scripts/trace.ts <room-id>
+// Prints the route the solver took.
+// node scripts/trace.ts <room-id>
 import { readFileSync } from 'node:fs';
 import { ROOMS } from '../src/content/rooms/index.ts';
 import { Sim } from '../src/core/sim.ts';

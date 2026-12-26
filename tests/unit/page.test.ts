@@ -7,7 +7,7 @@ const read = (file: string) => readFileSync(file, 'utf8');
 const page = read('index.html'), about = read('about/index.html'), manifest = read('public/manifest.webmanifest'), sitemap = read('public/sitemap.xml'), robots = read('public/robots.txt');
 const meta = (name: string) => page.match(new RegExp(`<meta (?:name|property)="${name}" content="([^"]*)"`))?.[1] ?? '';
 
-/** Width and height of a JPEG, from its frame header. */
+// reads the size from the JPEG header
 function size(file: string): [number, number] {
   const b = readFileSync(file);
   for (let i = 2; i < b.length; i += 2 + b.readUInt16BE(i + 2)) if (b[i + 1]! >= 0xc0 && b[i + 1]! <= 0xc2) return [b.readUInt16BE(i + 7), b.readUInt16BE(i + 5)];
@@ -73,7 +73,7 @@ test('every new drawing replaces one that exists', () => {
   for (const name of names('art/custom')) expect(drawn, `art/custom/${name}`).toContain(name);
 });
 
-// Without this file, Cloudflare Pages answers every wrong address with the game itself.
+// without a 404.html, Cloudflare Pages serves the game for any wrong address
 test('a wrong address has a page of its own', () => {
   const lost = read('public/404.html');
   expect(lost).toContain('content="noindex"');

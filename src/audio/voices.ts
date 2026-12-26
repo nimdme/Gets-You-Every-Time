@@ -2,7 +2,6 @@ import type { Voice } from './score.ts';
 
 export const hz = (midi: number) => 440 * 2 ** ((midi - 69) / 12);
 
-/** Plays one note. Every instrument is made from simple waves. */
 export function sing(ctx: BaseAudioContext, out: AudioNode, voice: Voice, midi: number, at: number, secs: number, gain: number): void {
   const f = hz(midi);
   const tone = (type: OscillatorType, freq: number, peak: number, rise: number, end: number, to: AudioNode, hold = 0, detune = 0) => {
@@ -29,7 +28,6 @@ export function sing(ctx: BaseAudioContext, out: AudioNode, voice: Voice, midi: 
   }
 }
 
-/** The sound of a room: soft noise that fades away. */
 export function echo(ctx: BaseAudioContext): ConvolverNode {
   const n = Math.round(ctx.sampleRate * 2.4), buffer = ctx.createBuffer(2, n, ctx.sampleRate);
   for (let c = 0; c < 2; c++) { const d = buffer.getChannelData(c); let last = 0; for (let i = 0; i < n; i++) { last += (Math.random() * 2 - 1 - last) * 0.35; d[i] = last * (1 - i / n) ** 3; } }

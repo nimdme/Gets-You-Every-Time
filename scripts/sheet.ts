@@ -1,4 +1,5 @@
-// Joins screenshots into one contact sheet: node scripts/sheet.ts <folder> <output.png> [name-prefix]
+// Puts a folder of screenshots into one contact sheet.
+// node scripts/sheet.ts <folder> <output.png> [name-prefix]
 import { chromium } from '@playwright/test';
 import { readdirSync, readFileSync } from 'node:fs';
 const [dir, out, prefix = ''] = process.argv.slice(2) as [string, string, string?];

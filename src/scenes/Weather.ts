@@ -5,13 +5,11 @@ const W = 96, H = 56;
 const random = seeded(77);
 const FLAKES = Array.from({ length: 90 }, () => ({ x: random() * 1040, y: random() * 600, s: 0.8 + random() * 1.9, v: 0.5 + random() }));
 
-/** Fog, snow and wind, drawn over the view. */
 export class Weather {
   private fogImage: Phaser.GameObjects.Image;
   private texture: Phaser.Textures.CanvasTexture;
   private lines: Phaser.GameObjects.Graphics;
   private blown = 0;
-  /** How strongly the wind shows, from 0 to 1. */
   private gust = 0;
 
   constructor(scene: Phaser.Scene) {
@@ -20,7 +18,7 @@ export class Weather {
     this.lines = scene.add.graphics().setDepth(34);
   }
 
-  /** Covers everything except round holes of light. Positions are in world pixels. */
+  // world px
   fog(strength: number, colour: string, left: number, top: number, holes: { x: number; y: number; r: number }[]): void {
     this.fogImage.setVisible(strength > 0.01);
     if (strength <= 0.01) return;

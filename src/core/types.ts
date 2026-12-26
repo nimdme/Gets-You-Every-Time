@@ -1,121 +1,168 @@
-/** Rooms are data. Positions and sizes in room files are in tiles; delays are in seconds. */
+/** Everything is in tiles and seconds. */
 export interface Rect { x: number; y: number; w: number; h: number }
 
 export type Trigger =
-  | { enter: Rect }        // player overlaps the area
-  | { landOn: string }     // player is standing on a block
-  /** Standing perfectly still for this many seconds. */
+  | { enter: Rect }
+  | { landOn: string }
+  /** seconds without moving */
   | { still: number }
-  | { after: number };     // seconds since the attempt began
+  | { after: number };
 
 export type Action = { delay?: number } & (
-  | { do: 'drop'; block: string }
+  /** back: seconds until it is there again */
+  | { do: 'drop'; block: string; back?: number }
+  | { do: 'mend'; block: string }
   | { do: 'move'; block: string; dx: number; dy: number; secs: number }
-  /** Like `move`, but measured from the block's first place, so it is safe to repeat. */
+  /** like move, but from where the block started, so it's safe to repeat */
   | { do: 'send'; block: string; dx: number; dy: number; secs: number }
   | { do: 'show'; block: string }
   | { do: 'hide'; block: string }
   | { do: 'spring'; block: string; vy: number }
   | { do: 'shove'; vx: number; vy: number; lock: number }
   | { do: 'balloon'; x: number; y: number; secs: number }
-  /** From now on the player stays where they are, on this block: a scene is about to begin. */
+  /** keeps the player on this block until the scene starts */
   | { do: 'stay'; block: string }
-  /** Ends the room without the balloon, as soon as the player is standing on something. */
+  /** turns a drum over. It still does what it did, but it looks like the other kind */
+  | { do: 'turn'; block: string; skin: Skin }
+  /** sets off a hazard that waits */
+  | { do: 'strike'; hazard: string }
+  /** ends the room without the balloon, once they've landed */
   | { do: 'finish' }
   | { do: 'sign'; sign: string; text: string }
-  /** `wait` lets the line before it finish first. */
+  /** wait: let the previous line finish first */
   | { do: 'say'; line: string; wait?: boolean }
   | { do: 'hint'; text: string }
+  /** stops for a moment and looks at this block while the line is said */
+  | { do: 'focus'; block: string; line: string }
+  /** shows how to float, until they do it */
+  | { do: 'teach' }
 );
 
 export interface Trap {
   when: Trigger;
-  /** Limits the trap to certain attempts. The first attempt is 0. */
-  attempts?: { min?: number; max?: number };
-  /** Fires again after this many seconds, once the player has let go of the trigger. Anything needed to go on must repeat. */
+  /** the first try is 0. of, is: only on every second try, for example */
+  attempts?: { min?: number; max?: number; of?: number; is?: number };
+  /**
+   * Seconds until it can fire again, once the player has left the trigger.
+   * Use it for anything you need to get through the room, or people get stuck.
+   */
   repeat?: number;
-  /** Only fires while this block is resting away from its first place, without the player on it. */
+  /** a surprise. These keep quiet while the story is being told, and give up on somebody who has been caught often */
+  trick?: boolean;
+  /** only when this block isn't at its start and the player isn't on it */
   away?: string;
   actions: Action[];
 }
 
-/** Endless back-and-forth motion. `arc` dips the middle of the path, like a swing. */
+/** back and forth. arc makes the middle dip, like a swing */
 export interface Loop { block: string; dx: number; dy: number; secs: number; phase?: number; arc?: number }
-/** Rising steam. It lifts a player whose coat is open. */
+/** steam, lifts you if your coat is open */
 export interface Wind extends Rect { speed?: number }
-/** A row of blocks that travels one way and starts again, like a shooting gallery. Speed is in tiles per second. */
+/** like a shooting gallery: all go one way, then start over. Tiles per second */
 export interface Belt { blocks: string[]; from: number; to: number; speed: number }
-/** A block that goes out and comes back. It never goes out near a lantern. */
+/** comes and goes, but stays on near a lantern */
 export interface Blink { block: string; on: number; off: number; phase?: number }
-/** A block carried round a point, like a gondola or the hand of a watch. Centre and radius are in tiles. */
-export interface Orbit { block: string; x: number; y: number; r: number; secs: number; phase?: number }
-/** Wind along the ground that comes and goes. It takes hold of an open coat. */
-export interface Gust { dir: 1 | -1; on: number; off: number }
+/** goes round in a circle. back: the other way. ticks: in steps like a clock hand, this many to a turn */
+export interface Orbit { block: string; x: number; y: number; r: number; secs: number; phase?: number; back?: boolean; ticks?: number }
+/** sideways wind, pushes you if your coat is open. It never gets up while he is in the air. Only between two tiles, or everywhere */
+export interface Gust { dir: 1 | -1; on: number; off: number; between?: [from: number, to: number] }
+export type Skin = 'stripes' | 'stars' | 'blank';
+/**
+ * Three tiles wide. Throws you or holds you, and the skin is all you have to go by.
+ * vy: how hard. fickle: changes its mind every time you land on it. bell: has a bell to hit
+ * quick: throws at once, so nobody can hop off first
+ */
+export interface Drum { block: string; skin: Skin; throws: boolean; vy?: number; fickle?: boolean; label?: string; bell?: boolean; quick?: boolean }
+/**
+ * What knocks him over, or makes him lose his way. He sets out again, just as after a fall.
+ * nails: y is the floor they stick out of, or with `down` the top of the board they hang from. Always there, unless it waits
+ * mallet, pendulum: swings from x, y, on a handle of r tiles, arc radians to each side. One go is there and back
+ * ball, word: goes from x, y by dx, dy. A word that falls gets faster
+ * roller: the big clock. Its front starts at x and goes dx along, and there is no way over it
+ * dark: after secs, everybody between x and x + w who isn't beside a lamp or a lantern has lost their way
+ */
+export interface Hazard {
+  id: string; look: 'nails' | 'mallet' | 'pendulum' | 'ball' | 'word' | 'roller' | 'dark';
+  x: number; y: number; w?: number; h?: number;
+  /** how long one go takes */
+  secs: number;
+  /** starts again this often. Without it, nothing moves until a trap says so */
+  every?: number; phase?: number;
+  waits?: boolean; down?: boolean; r?: number; arc?: number; dx?: number; dy?: number; text?: string;
+}
 export type Look = 'duck' | 'horse' | 'boat' | 'gondola';
 export interface Point { x: number; y: number }
 
 export interface Prop { id: string; look: 'glove'; x: number; y: number; w: number; h: number; flip?: boolean }
-/** A child's drawing or a poster on a post. It grows when the player stands near. */
 export interface Picture extends Point { id: 'poster' | 'build' | 'wheel' | 'fish' | 'hat' | 'torn' | 'outline' | 'new' | 'nameless' }
+/** things that are shut for the winter. Scenery only, never near a floor that matters */
+export type Shut = 'carousel' | 'booth' | 'stall' | 'wagon' | 'crates' | 'posts' | 'snowman' | 'drum';
+export interface Scenery extends Point { id: Shut; flip?: boolean }
 export interface Sign { id: string; x: number; y: number; text: string }
 
 export interface RoomDef {
   id: string;
   chapter: number;
   /**
-   * Bottom-aligned map, one or more 32-tile screens wide. `#` solid, `.` empty, `P` start, `B` balloon.
-   * Each lowercase letter is one rectangular block that traps can control.
+   * The room as text, one or more screens of 32 tiles. Shorter ones line up at the bottom.
+   * # is solid, . is empty, P is the start and B is the balloon.
+   * Each lowercase letter is a block that traps can move, and it has to be a rectangle.
    */
   map: string[];
   height?: number;
   hidden?: string[];
-  springs?: string[];
+  /** how long each important line takes to read, in seconds. Filled in by rooms/index.ts */
+  hush?: Record<string, number>;
+  drums?: Drum[];
+  hazards?: Hazard[];
   props?: Prop[];
   loops?: Loop[];
   belts?: Belt[];
   blinks?: Blink[];
-  /** Row where still water begins. It reflects what is really there. */
+  /** the row where the water starts */
   water?: number;
-  /** Between these tiles the water goes still, and shows the two of them as they really are. See Reflection.ts. */
+  /** the tiles where the reflection changes */
   stillWater?: [from: number, to: number];
-  /** Solid blocks that can only be seen in the water. */
+  /** real floor, but you only see it in the water */
   unseen?: string[];
-  /** Blocks that look solid but are not. They have no reflection. */
+  /** looks solid, but you fall through */
   unreal?: string[];
-  /** Balloons that are not yours. They pop, throw you upward, and come back. */
+  /** other balloons: they pop, throw you up and come back */
   decoys?: Point[];
   orbits?: Orbit[];
   gust?: Gust;
-  /** Words written on blocks. */
   words?: Record<string, string>;
-  /** Unseen blocks are given away by the snow that settles on them. */
+  /** shows unseen blocks by the snow on them */
   snow?: boolean;
-  /** Things further than this many tiles from the player or a lantern cannot be seen. */
+  /** how many tiles you can see */
   fog?: number;
-  /** A tall room where a long drop costs height. The assist option can catch the player. */
+  /** always leave ground underneath, the solver counts on it */
   climb?: boolean;
-  /** Somebody is with the player and will not let them fall. */
+  /** someone is there to catch you */
   companion?: boolean;
-  /** No voice, no music and no balloon light. */
+  /** no voice, no music, no balloon light */
   quiet?: boolean;
-  /** Walking on for ever leads back to the same place. There is no balloon here. */
+  /** loops forever, no balloon */
   endless?: boolean;
-  /** 0 is dusk, 1 is night. */
+  /** 0 dusk, 1 night */
   dark?: number;
-  /** Time passing on a long walk, as `[tile, dark]` pairs from left to right. */
+  /** [tile, dark], left to right */
   hours?: [x: number, dark: number][];
-  /** Snow begins at the first tile and is heaviest from the second. */
+  /** starts at the first tile, heaviest at the second. It settles on the ground too */
   snowfall?: [from: number, to: number];
   looks?: Record<string, Look>;
   winds?: Wind[];
-  /** Benches are resting places: after a fall, the player returns to the last one they passed. */
+  /** you come back to the last one you passed */
   benches?: Point[];
-  /** The coat cannot be used to float here. */
+  /** between these tiles the coat is inside out: it opens when you let go. It only changes on the ground */
+  insideOut?: [from: number, to: number][];
+  /** coat stays shut, no floating */
   noGlide?: boolean;
   signs?: Sign[];
   pictures?: Picture[];
+  scenery?: Scenery[];
   traps: Trap[];
-  /** Caption shown as an attempt begins, keyed by attempt number. */
+  /** line to say, by attempt */
   opening?: Record<number, string>;
 }
 

@@ -1,32 +1,28 @@
 import type Phaser from 'phaser';
 import { TILE } from '../core/room.ts';
 import type { Item } from '../content/oddities.ts';
+import type { Shut } from '../core/types.ts';
 import { CUSTOM } from './custom.ts';
 import { PALETTES, type Palette } from './palettes.ts';
 
-/**
- * Draws every texture in code. The game only ever asks for these names, so
- * commissioned images can replace them one at a time: put a file with the same
- * name in art/custom/ (see art/README.md).
- */
+// All the textures. To replace one, put a file with the same name in art/custom/.
 export const LITE = import.meta.env.DEV && new URLSearchParams(location.search).has('lite');
-/** A small phone would run out of memory, or stutter. Only some browsers say how much there is. */
+// Safari and Firefox don't have deviceMemory, so this only catches some phones
 function weak(): boolean { return typeof navigator !== 'undefined' && ((navigator as { deviceMemory?: number }).deviceMemory ?? 8) < 4; }
-/** Drawn at double size to stay sharp. `?lite` (development only) keeps browser tests fast. */
+// ?lite is dev only, it keeps the browser tests quick
 export const RES = LITE || weak() ? 1 : 2;
 type Add = (key: string, w: number, h: number, draw: Draw, res?: number) => void;
 type Draw = (c: CanvasRenderingContext2D, w: number, h: number) => void;
 
-/** Fixed pseudo-random numbers, so scenery is the same on every visit. */
+// seeded, so the scenery doesn't change every time you load
 export function seeded(seed: number) {
   return () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
 }
 
-/** Shape of one drawing of the player. Angles are in radians, lengths in pixels. */
-interface Pose { legs?: [number, number]; lift?: [number, number]; lean?: number; arm?: number; flare?: number; sink?: number; hand?: 'back' | 'up' | 'belly' | 'eye'; sit?: boolean; /** Turns the head: below 0 is back. */ nod?: number; /** Lifts the shoulders. */ shrug?: number }
+// angles in radians, lengths in px
+interface Pose { legs?: [number, number]; lift?: [number, number]; lean?: number; arm?: number; flare?: number; sink?: number; hand?: 'back' | 'up' | 'belly' | 'eye'; sit?: boolean; /* head tilt, negative is back */ nod?: number; /* shoulders */ shrug?: number }
 export const RUN_FRAMES = 12;
 const POSES: Record<string, Pose> = {
-  // The laugh in the ending: he looks at the step, and then it gets him. Only his shoulders, head and hands move.
   look: { lean: 2.5, nod: 0.5 },
   laugh0: { lean: -0.5, nod: -0.42, hand: 'belly' },
   laugh1: { lean: 0.5, nod: -0.3, shrug: 2.2, hand: 'belly' },
@@ -38,6 +34,8 @@ const POSES: Record<string, Pose> = {
   crouch: { legs: [-4, 4], lean: 3, sink: 6, flare: 5, arm: 0.6 }, skid: { legs: [5, 9], lean: -4, arm: 1.2, flare: 1 },
   glide0: { legs: [-4, -1], lift: [5, 3], arm: 2, flare: 15 }, glide1: { legs: [-3, 1], lift: [3, 5], arm: 2.1, flare: 13 },
   hang: { legs: [-3, 0], lift: [1, 3], hand: 'up', flare: 2 },
+  // swinging his legs on a long flight
+  hang0: { legs: [-8, -5], lift: [4, 2], lean: 0, hand: 'up', flare: 4 }, hang1: { legs: [3, 7], lift: [2, 5], lean: 2, hand: 'up', flare: 3 },
 };
 for (let i = 0; i < RUN_FRAMES; i++) {
   const a = (i / RUN_FRAMES) * Math.PI * 2;
@@ -48,7 +46,7 @@ for (let i = 0; i < RUN_FRAMES; i++) {
 }
 export const PLAYER_ART = { w: 64, h: 62, foot: 58, neck: 28 };
 
-/** Lets go of the scenery of every chapter but these. Nothing may still be showing it. It is drawn again if it is needed. */
+// Free the other chapters' scenery. Make sure nothing on screen still uses it!
 export function dropTextures(scene: Phaser.Scene, keep: number[]): void {
   for (const key of scene.textures.getTextureKeys()) {
     const chapter = /^ch(\d)\./.exec(key)?.[1];
@@ -59,7 +57,7 @@ export function dropTextures(scene: Phaser.Scene, keep: number[]): void {
 export function makeTextures(scene: Phaser.Scene, chapter: number): void {
   const p = PALETTES[chapter]!;
   const add = (key: string, w: number, h: number, draw: Draw, res = RES) => {
-    if (scene.textures.exists(key)) return; // Shared pieces keep the colours of the first chapter that needs them.
+    if (scene.textures.exists(key)) return; // shared ones keep the colours of whichever chapter made them first
     const t = scene.textures.createCanvas(key, w * res, h * res)!;
     const c = t.getContext();
     c.scale(res, res);
@@ -80,7 +78,7 @@ export function makeTextures(scene: Phaser.Scene, chapter: number): void {
     }
   });
 
-  // Ground. Trick floors use exactly the same textures as honest ones.
+  // trick floors use these too, so you can't tell them apart
   add(at('fill'), TILE + 1, TILE + 1, (c, w, h) => { c.fillStyle = p.ground; c.fillRect(0, 0, w, h); });
   for (const [name, colour] of [['top0', p.trimA], ['top1', p.trimB]] as const) {
     add(at(name), TILE + 1, TILE + 1, (c, w, h) => {
@@ -90,11 +88,8 @@ export function makeTextures(scene: Phaser.Scene, chapter: number): void {
       c.fillStyle = 'rgba(255,255,255,.35)'; c.fillRect(0, 0, w, 2);
     });
   }
-  add('spring', 90, 14, (c, w) => {
-    c.strokeStyle = p.light; c.lineWidth = 2; c.beginPath();
-    for (let i = 0; i <= 12; i++) c.lineTo(8 + (i * (w - 16)) / 12, i % 2 ? 4 : 12);
-    c.stroke();
-  });
+  drums(add);
+  hazards(add);
   add('glove', 90, 34, (c) => {
     c.strokeStyle = p.trimA; c.lineWidth = 3; c.beginPath();
     for (let i = 0; i <= 8; i++) c.lineTo(36 + i * 7, i % 2 ? 8 : 26);
@@ -118,8 +113,11 @@ export function makeTextures(scene: Phaser.Scene, chapter: number): void {
   });
   add('scrap', 8, 6, (c) => { c.fillStyle = '#fff'; c.fillRect(0, 0, 8, 6); });
   for (const [name, pose] of Object.entries(POSES)) add(`player.${name}`, PLAYER_ART.w, PLAYER_ART.h, (c) => figure(c, pose, p));
+  // the same with his coat on inside out
+  if (chapter > 3) for (const [name, pose] of Object.entries(POSES)) add(`player.in.${name}`, PLAYER_ART.w, PLAYER_ART.h, (c) => figure(c, pose, p, true));
   scenery(add, at, p);
   strays(add, (n) => at(`odd.${n}`), p.ground, p.trimA, p.trimB);
+  if (chapter === 3) shut(add, (id) => at(`shut.${id}`), p);
   strays(add, (n) => `home.${n}`, '#33253a', '#efe4d0', '#a65a55');
   people(add);
   drawings(add, p);
@@ -141,19 +139,15 @@ export const WHEEL = { r: 145, size: 320 };
 export const STRING = { w: 260, sag: 36 };
 export const TENTS = { mid: { w: 260, h: 240 }, near: { w: 340, h: 290 } };
 
-/** How much crayon may still be used. The intro raises this to let the drawing draw itself. */
 const ink = { left: Infinity };
 export const PAPER = { w: 150, h: 116, res: 5 };
-/** Crayon needed for the whole first drawing. */
 const FULL = 1150;
 let drawUs: (c: CanvasRenderingContext2D, balloon: boolean) => void = () => {};
-/** Redraws the live copy of the first drawing with only `amount` (0 to 1) of its lines. */
 export function sketch(scene: Phaser.Scene, amount: number): void {
   const t = scene.textures.get('drawing.live') as Phaser.Textures.CanvasTexture, c = t.getContext();
   c.clearRect(0, 0, PAPER.w, PAPER.h);
   const custom = CUSTOM.get('drawing.us');
   if (custom) {
-    // Somebody else's drawing cannot be drawn line by line, so it appears from left to right.
     c.save(); c.beginPath(); c.rect(0, 0, PAPER.w * amount, PAPER.h); c.clip();
     c.drawImage(custom, 0, 0, PAPER.w, PAPER.h); c.restore(); t.refresh();
     return;
@@ -164,7 +158,6 @@ export function sketch(scene: Phaser.Scene, amount: number): void {
   t.refresh();
 }
 
-/** Wren's crayon drawings. The first hangs beside the chair in the intro, and again in the ending. */
 function drawings(add: Add, p: Palette) {
   const INK = '#3b2a4a', RED = '#d8322f', BLUE = '#3d6ea8', GOLD = '#e8a21c', GREEN = '#5f8f4a';
   const page = (c: CanvasRenderingContext2D, w: number, h: number) => {
@@ -173,7 +166,6 @@ function drawings(add: Add, p: Palette) {
     c.fillStyle = '#cf4b45'; c.beginPath(); c.arc(w / 2 - 1, 5, 3, 0, 7); c.fill();
   };
   let r = seeded(23);
-  /** A waxy line that wobbles and doubles, as a child would draw it. */
   const crayon = (c: CanvasRenderingContext2D, colour: string, size: number, ...points: [number, number][]) => {
     c.strokeStyle = colour; c.lineWidth = size;
     const had = ink.left;
@@ -220,7 +212,6 @@ function drawings(add: Add, p: Palette) {
     person(c, 56, 85, 58, INK, [[78, 62], [36, 58]]);
     crayon(c, GOLD, 2, [32, 58], [40, 58], [40, 69], [32, 69], [32, 58]); crayon(c, GOLD, 1.4, [36, 61], [36, 67]);
     person(c, 97, 85, 35, RED, [[78, 62], [112, 62]]);
-    // Without its balloon, the string has nothing to hold it up.
     if (balloon) {
       crayon(c, INK, 1.1, [112, 62], [116, 48], [114, 36]);
       const grown = Math.max(0, Math.min(1, ink.left / 180));
@@ -246,7 +237,6 @@ function drawings(add: Add, p: Palette) {
     page(c, w, h);
     crayon(c, GREEN, 3, [8, 88], [70, 86], [140, 88]);
     person(c, 72, 87, 60, INK, [[50, 58], [94, 58]]);
-    // The wrong hat: tall and blue, not flat and red.
     c.fillStyle = BLUE; c.globalAlpha = 0.6; c.fillRect(62, 8, 20, 20); c.globalAlpha = 1;
     crayon(c, BLUE, 2.4, [54, 29], [90, 29]); crayon(c, BLUE, 2.2, [62, 28], [62, 8], [82, 8], [82, 28]);
     words(c, 'Grandpas red hat', 74, 104, 13); crayon(c, INK, 2, [76, 101], [94, 99]); crayon(c, INK, 1.6, [76, 98], [94, 103]);
@@ -269,17 +259,21 @@ function drawings(add: Add, p: Palette) {
     person(c, 67, 38, 27, INK, [[58, 18], [78, 26]]); person(c, 84, 38, 18, RED, [[78, 26], [94, 18]]);
     words(c, "Grandpa says don't look down", 73, 100, 10.5); words(c, '(he looked)', 114, 110, 10, BLUE);
   });
+  // two halves, so that one can blow away. The second one has a blank back
   add('drawing.torn', 150, 116, (c, w, h) => {
-    // Torn down the middle and pinned back up, not quite straight.
     c.save(); c.beginPath(); c.moveTo(0, 0); c.lineTo(72, 0); for (let i = 1; i <= 12; i++) c.lineTo(72 + (i % 2 ? 6 : -4), (i * h) / 12); c.lineTo(0, h); c.clip();
     page(c, w, h); crayon(c, GREEN, 3, [8, 86], [142, 86]); person(c, 42, 85, 58, INK, [[64, 62], [22, 60]]); words(c, 'me and Grandpa', 74, 104, 15); c.restore();
-    c.save(); c.translate(7, 6); c.rotate(0.06); c.beginPath(); c.moveTo(w, 0); c.lineTo(75, 0); for (let i = 1; i <= 12; i++) c.lineTo(75 + (i % 2 ? 6 : -4), (i * h) / 12); c.lineTo(w, h); c.clip();
-    page(c, w - 8, h - 8); crayon(c, GREEN, 3, [8, 86], [138, 86]); person(c, 110, 85, 35, RED, [[90, 66], [124, 64]]); words(c, 'me and Grandpa', 74, 104, 15); c.restore();
+  });
+  for (const [id, front] of [['drawing.torn.off', true], ['drawing.torn.back', false]] as const) add(id, 150, 116, (c, w, h) => {
+    c.save(); c.beginPath(); c.moveTo(w, 0); c.lineTo(73, 0); for (let i = 1; i <= 12; i++) c.lineTo(73 + (i % 2 ? 6 : -4), (i * h) / 12); c.lineTo(w, h); c.clip();
+    page(c, w, h);
+    if (front) { crayon(c, GREEN, 3, [8, 86], [142, 86]); person(c, 110, 85, 35, RED, [[90, 66], [124, 64]]); words(c, 'me and Grandpa', 74, 104, 15); }
+    else { c.fillStyle = '#efe2c6'; c.fillRect(0, 1, w - 3, h - 4); }
+    c.restore();
   });
   add('drawing.outline', 150, 116, (c, w, h) => {
     page(c, w, h);
     crayon(c, GREEN, 3, [8, 86], [60, 84], [140, 87]);
-    // Rubbed out, but the shape has stayed.
     c.globalAlpha = 0.22; c.strokeStyle = INK; c.lineWidth = 1.2; c.setLineDash([3, 3]);
     c.beginPath(); c.arc(56, 37, 8, 0, 7); c.moveTo(56, 45); c.lineTo(70, 73); c.lineTo(42, 73); c.lineTo(56, 45); c.moveTo(51, 73); c.lineTo(50, 85); c.moveTo(61, 73); c.lineTo(62, 85); c.stroke();
     c.setLineDash([]); c.globalAlpha = 0.1; c.fillStyle = '#8a7a6a'; c.beginPath(); c.ellipse(56, 58, 24, 30, 0, 0, 7); c.fill(); c.globalAlpha = 1;
@@ -287,7 +281,6 @@ function drawings(add: Add, p: Palette) {
     words(c, 'me and', 74, 104, 15);
   });
   add('drawing.new', 150, 116, (c, w, h) => {
-    // The same picture in a steady, grown-up hand. This time the tall one is holding the lantern.
     page(c, w, h);
     const line = (colour: string, size: number, path: () => void) => { c.strokeStyle = colour; c.lineWidth = size; c.beginPath(); path(); c.stroke(); };
     line(GREEN, 1.6, () => { c.moveTo(14, 86); c.quadraticCurveTo(74, 82, 136, 86); });
@@ -312,8 +305,133 @@ function drawings(add: Add, p: Palette) {
   });
 }
 
+// Circus drums, as wide and high as the blocks they lie on. The skin is all you have to go by.
+function drums(add: Add) {
+  const drum = (key: string, body: string, rim: string, skin: string, marks: (c: CanvasRenderingContext2D) => void) => add(`drum.${key}`, 90, 30, (c) => {
+    c.save(); c.beginPath(); c.roundRect(3, 4, 84, 26, [2, 2, 7, 7]); c.clip();
+    c.fillStyle = body; c.fillRect(0, 0, 90, 30); marks(c);
+    const g = c.createLinearGradient(0, 0, 90, 0); g.addColorStop(0, 'rgba(30,12,40,.4)'); g.addColorStop(0.3, 'rgba(255,255,255,.12)'); g.addColorStop(1, 'rgba(30,12,40,.45)');
+    c.fillStyle = g; c.fillRect(0, 0, 90, 30); c.restore();
+    c.fillStyle = rim; c.fillRect(1, 5, 88, 4.5); c.fillRect(2, 26, 86, 4);
+    c.fillStyle = skin; c.beginPath(); c.roundRect(1, 0, 88, 6, 3); c.fill();
+    c.fillStyle = 'rgba(255,255,255,.5)'; c.fillRect(6, 1, 78, 1.4);
+  });
+  drum('stripes', '#fff3dc', '#e0a83f', '#fbe6c2', (c) => { c.fillStyle = '#d8433f'; for (let x = 0; x < 90; x += 20) { c.beginPath(); c.moveTo(x, 8); c.lineTo(x + 10, 8); c.lineTo(x + 16, 28); c.lineTo(x + 6, 28); c.fill(); } });
+  drum('stars', '#2f4f8f', '#e0a83f', '#fbe6c2', (c) => {
+    c.fillStyle = '#ffe08a';
+    for (const x of [15, 35, 55, 75]) { c.beginPath(); for (let i = 0; i < 10; i++) { const a = (i * Math.PI) / 5 - Math.PI / 2, r = i % 2 ? 3 : 7; c.lineTo(x + Math.cos(a) * r, 18 + Math.sin(a) * r); } c.fill(); }
+  });
+  // worn off. It could have been either
+  drum('blank', '#9a9aa2', '#777883', '#c6c6cc', (c) => { c.strokeStyle = 'rgba(255,255,255,.1)'; c.lineWidth = 3; for (const x of [18, 40, 63]) { c.beginPath(); c.moveTo(x, 11); c.lineTo(x + 4, 24); c.stroke(); } });
+}
+
+// What knocks him over.
+function hazards(add: Add) {
+  const spikes = (c: CanvasRenderingContext2D, y: number, up: number) => {
+    // no two quite straight, he and Wren put them in
+    for (const [x, lean] of [[5, -1.5], [12, 1], [19, -0.5], [26, 1.6]] as const) {
+      c.fillStyle = '#cfd3dd'; c.beginPath(); c.moveTo(x - 1.7, y); c.lineTo(x + lean, y - 14 * up); c.lineTo(x + 1.7, y); c.fill();
+      c.fillStyle = 'rgba(30,12,40,.35)'; c.beginPath(); c.moveTo(x + 0.4, y); c.lineTo(x + lean, y - 14 * up); c.lineTo(x + 1.7, y); c.fill();
+    }
+  };
+  add('nails', 30, 16, (c) => spikes(c, 16, 1));
+  add('nails.board', 30, 24, (c) => {
+    c.fillStyle = '#7a4f35'; c.fillRect(0, 0, 30, 9); c.fillStyle = 'rgba(255,240,210,.2)'; c.fillRect(0, 0, 30, 2);
+    c.strokeStyle = 'rgba(30,12,40,.4)'; c.lineWidth = 1; c.beginPath(); c.moveTo(3, 5.5); c.lineTo(20, 5); c.moveTo(29.5, 0); c.lineTo(29.5, 9); c.stroke();
+    spikes(c, 8.5, -1);
+  });
+  add('mallet', 62, 40, (c) => {
+    c.fillStyle = '#a5642f'; c.beginPath(); c.roundRect(3, 2, 56, 36, 6); c.fill();
+    c.fillStyle = 'rgba(255,240,210,.22)'; c.fillRect(8, 5, 46, 5);
+    c.fillStyle = '#e0a83f'; c.fillRect(10, 2, 5, 36); c.fillRect(47, 2, 5, 36);
+    c.fillStyle = '#cf4b45'; c.beginPath(); c.roundRect(0, 4, 7, 32, 3); c.roundRect(55, 4, 7, 32, 3); c.fill();
+  });
+  add('pendulum', 40, 40, (c) => {
+    c.fillStyle = '#e0a83f'; c.beginPath(); c.arc(20, 20, 18, 0, 7); c.fill();
+    c.strokeStyle = '#8a5f22'; c.lineWidth = 2; c.beginPath(); c.arc(20, 20, 13, 0, 7); c.stroke();
+    c.fillStyle = 'rgba(255,255,255,.4)'; c.beginPath(); c.ellipse(13, 12, 3, 6, 0.8, 0, 7); c.fill();
+  });
+  add('cork', 16, 14, (c) => { c.fillStyle = '#d6a36a'; c.beginPath(); c.roundRect(1, 1, 14, 12, 4); c.fill(); c.fillStyle = 'rgba(60,25,20,.35)'; for (const [x, y] of [[5, 5], [10, 8], [7, 10]] as const) c.fillRect(x, y, 2, 1.5); });
+  // The clock off the fairground tower, with its numbers all down one side. It is the same clock as on the wall in the last scene.
+  // On a first story it is just a badly made clock
+  add('roller', 300, 300, (c) => {
+    const disc = (colour: string, r: number) => { c.fillStyle = colour; c.beginPath(); c.arc(150, 150, r, 0, 7); c.fill(); };
+    disc('#33213d', 147); disc('#c98b4d', 140); disc('#33213d', 128); disc('#fff6e4', 122);
+    c.fillStyle = '#33213d'; for (let i = 0; i < 12; i++) { const a = (i * Math.PI) / 6; c.beginPath(); c.arc(150 + Math.cos(a) * 134, 150 + Math.sin(a) * 134, 3.2, 0, 7); c.fill(); }
+    c.save(); c.beginPath(); c.arc(150, 150, 122, 0, 7); c.clip(); c.fillStyle = 'rgba(90,50,40,.09)'; c.beginPath(); c.arc(128, 128, 142, 0, 7); c.rect(300, 0, -300, 300); c.fill('evenodd'); c.restore();
+    // somebody began at the top, took care, and ran out of room
+    c.fillStyle = '#3a2b3b'; c.textAlign = 'center'; c.textBaseline = 'middle';
+    const at = [[0.02, 98, 40], [0.36, 97, 37], [0.68, 99, 38], [0.98, 94, 36], [1.27, 99, 35], [1.53, 93, 34], [1.79, 99, 33], [2.03, 91, 31], [2.27, 98, 31], [2.52, 90, 28], [2.76, 99, 27], [2.98, 80, 25]] as const;
+    at.forEach(([a, r, size], n) => { c.save(); c.translate(150 + Math.sin(a) * r, 150 - Math.cos(a) * r); c.rotate(Math.sin(n * 2.7) * 0.2); c.font = `${size}px "Gochi Hand", cursive`; c.fillText(String(n || 12), 0, 0); c.restore(); });
+  });
+  add('roller.hour', 24, 150, (c) => { c.fillStyle = '#3a2b3b'; c.beginPath(); c.roundRect(7, 18, 10, 70, 5); c.fill(); c.beginPath(); c.arc(12, 75, 11, 0, 7); c.fill(); });
+  add('roller.minute', 24, 200, (c) => { c.fillStyle = '#3a2b3b'; c.beginPath(); c.roundRect(8.5, 6, 7, 106, 4); c.fill(); c.fillStyle = '#b1423f'; c.beginPath(); c.arc(12, 100, 6, 0, 7); c.fill(); });
+}
+
+// The fair, shut for the winter. Everything is covered up, tied down or folded away.
+function shut(add: Add, name: (id: Shut) => string, p: Palette) {
+  const cloth = '#5f6f88', fold = '#4c5b74', pale = '#8d9aac', { near: dark, mid } = p;
+  const shape = (c: CanvasRenderingContext2D, colour: string, ...q: number[]) => { c.fillStyle = colour; c.beginPath(); c.moveTo(q[0]!, q[1]!); for (let i = 2; i < q.length; i += 2) c.lineTo(q[i]!, q[i + 1]!); c.closePath(); c.fill(); };
+  const line = (c: CanvasRenderingContext2D, colour: string, size: number, ...q: number[]) => { c.strokeStyle = colour; c.lineWidth = size; c.beginPath(); c.moveTo(q[0]!, q[1]!); for (let i = 2; i < q.length; i += 2) c.lineTo(q[i]!, q[i + 1]!); c.stroke(); };
+  const disc = (c: CanvasRenderingContext2D, colour: string, x: number, y: number, r: number) => { c.fillStyle = colour; c.beginPath(); c.arc(x, y, r, 0, 7); c.fill(); };
+  const board = (c: CanvasRenderingContext2D, text: string, x: number, y: number, w: number, turn: number) => { c.save(); c.translate(x, y); c.rotate(turn); c.fillStyle = '#c9c2b4'; c.fillRect(-w / 2, -10, w, 20); c.fillStyle = p.ground; c.font = '13px Rye, serif'; c.textAlign = 'center'; c.fillText(text, 0, 5, w - 8); c.restore(); };
+  // a roundabout under a sheet. One horse's legs stick out
+  add(name('carousel'), 300, 210, (c) => {
+    line(c, dark, 4, 150, 4, 150, 40); shape(c, dark, 150, 4, 178, 11, 150, 19);
+    for (const x of [96, 112]) line(c, pale, 5, x, 180, x - 5, 207);
+    c.fillStyle = cloth; c.beginPath(); c.moveTo(150, 26); c.quadraticCurveTo(176, 62, 276, 84); c.lineTo(268, 190); c.quadraticCurveTo(246, 200, 226, 188); c.quadraticCurveTo(196, 202, 170, 190); c.quadraticCurveTo(140, 200, 120, 184); c.quadraticCurveTo(76, 202, 32, 190); c.lineTo(24, 84); c.quadraticCurveTo(124, 62, 150, 26); c.fill();
+    for (const [x, by] of [[62, 74], [106, 88], [150, 90], [196, 88], [238, 74]] as const) { c.strokeStyle = fold; c.lineWidth = 5; c.beginPath(); c.moveTo(150 + (x - 150) * 0.12, 40); c.quadraticCurveTo(150 + (x - 150) * 0.75, by - 8, x, 186); c.stroke(); }
+    c.strokeStyle = dark; c.lineWidth = 2.5; c.beginPath(); c.moveTo(26, 118); c.quadraticCurveTo(150, 140, 274, 118); c.moveTo(29, 156); c.quadraticCurveTo(150, 178, 271, 156); c.stroke();
+    line(c, dark, 2, 28, 156, 6, 208); line(c, dark, 2, 272, 156, 294, 208);
+  });
+  add(name('booth'), 110, 170, (c) => {
+    shape(c, dark, 14, 50, 96, 50, 96, 170, 14, 170); shape(c, mid, 4, 52, 55, 14, 106, 52);
+    shape(c, p.ground, 28, 66, 82, 66, 82, 112, 28, 112); line(c, mid, 9, 24, 74, 86, 92); line(c, mid, 9, 24, 104, 86, 86);
+    for (let x = 24; x < 96; x += 14) line(c, 'rgba(0,0,0,.18)', 2, x, 118, x, 170);
+    board(c, 'CLOSED', 55, 134, 66, -0.07);
+  });
+  // the awning is rolled up and tied, the counter is boarded
+  add(name('stall'), 230, 150, (c) => {
+    for (const x of [22, 208]) line(c, dark, 7, x, 24, x, 150);
+    c.fillStyle = cloth; c.beginPath(); c.roundRect(10, 14, 210, 20, 10); c.fill(); for (let x = 34; x < 214; x += 40) line(c, dark, 3, x, 12, x + 3, 36);
+    shape(c, dark, 14, 92, 216, 92, 216, 150, 14, 150); for (let y = 104; y < 150; y += 13) line(c, 'rgba(255,255,255,.05)', 2, 18, y, 212, y);
+    line(c, mid, 2, 70, 36, 70, 58); line(c, mid, 2, 150, 36, 150, 50); disc(c, pale, 150, 58, 8);
+    board(c, 'BACK SOON', 112, 120, 92, 0.05);
+  });
+  add(name('wagon'), 240, 170, (c) => {
+    c.fillStyle = dark; c.beginPath(); c.moveTo(16, 40); c.quadraticCurveTo(110, 6, 204, 40); c.lineTo(198, 132); c.lineTo(22, 132); c.fill();
+    c.fillStyle = mid; c.beginPath(); c.moveTo(8, 44); c.quadraticCurveTo(110, 4, 212, 44); c.lineTo(210, 34); c.quadraticCurveTo(110, -8, 10, 34); c.fill();
+    shape(c, p.ground, 44, 60, 84, 60, 84, 96, 44, 96); line(c, mid, 3, 64, 60, 64, 96); line(c, mid, 3, 44, 78, 84, 78); shape(c, p.ground, 136, 58, 172, 58, 172, 130, 136, 130); disc(c, pale, 143, 96, 2.5);
+    for (const x of [58, 166]) { c.strokeStyle = mid; c.lineWidth = 6; c.beginPath(); c.arc(x, 144, 22, 0, 7); c.stroke(); for (let i = 0; i < 4; i++) { const a = i * 0.785; line(c, mid, 3, x - Math.cos(a) * 20, 144 - Math.sin(a) * 20, x + Math.cos(a) * 20, 144 + Math.sin(a) * 20); } disc(c, dark, x, 144, 5); }
+    line(c, dark, 5, 200, 132, 236, 166);
+  });
+  // a stuffed bear that nobody won
+  add(name('crates'), 130, 110, (c) => {
+    for (const [x, y, w, h] of [[8, 60, 54, 50], [64, 66, 58, 44], [18, 18, 46, 42]] as const) { c.fillStyle = dark; c.fillRect(x, y, w, h); c.strokeStyle = mid; c.lineWidth = 4; c.strokeRect(x + 3, y + 3, w - 6, h - 6); line(c, mid, 4, x + 4, y + h - 4, x + w - 4, y + 4); }
+    disc(c, '#7c6a63', 92, 52, 14); disc(c, '#7c6a63', 95, 32, 10); disc(c, '#7c6a63', 87, 23, 4.5); disc(c, '#7c6a63', 103, 24, 4.5); disc(c, '#a08c80', 97, 35, 4.5); disc(c, dark, 93, 30, 1.4); disc(c, dark, 100, 30, 1.4); line(c, '#7c6a63', 7, 86, 62, 80, 66); line(c, '#7c6a63', 7, 99, 62, 108, 65);
+  });
+  // bunting that has come down at one end
+  add(name('posts'), 200, 130, (c) => {
+    line(c, dark, 5, 20, 130, 22, 14); line(c, dark, 5, 178, 130, 170, 26);
+    c.strokeStyle = dark; c.lineWidth = 2; c.beginPath(); c.moveTo(22, 18); c.bezierCurveTo(60, 60, 96, 116, 150, 127); c.stroke();
+    for (const [x, y] of [[40, 38], [60, 61], [80, 83], [101, 102]] as const) shape(c, x % 40 ? cloth : pale, x - 6, y - 7, x + 8, y + 7, x - 3, y + 16);
+  });
+  // half finished. The head never got put on
+  // you cannot tell which kind it was
+  add(name('drum'), 110, 56, (c) => {
+    shape(c, dark, 14, 30, 96, 30, 94, 56, 16, 56);
+    c.fillStyle = cloth; c.beginPath(); c.moveTo(8, 26); c.quadraticCurveTo(55, 12, 102, 26); c.lineTo(105, 46); c.quadraticCurveTo(90, 52, 78, 44); c.quadraticCurveTo(60, 54, 44, 45); c.quadraticCurveTo(24, 54, 5, 46); c.fill();
+    line(c, fold, 3, 30, 24, 26, 44); line(c, fold, 3, 62, 22, 62, 45); line(c, fold, 3, 86, 25, 90, 44); line(c, dark, 2.5, 7, 36, 103, 36);
+    c.fillStyle = '#d5dce5'; c.beginPath(); c.ellipse(52, 18, 34, 5, 0, 0, 7); c.fill();
+  });
+  add(name('snowman'), 100, 90, (c) => {
+    disc(c, '#c3ccd8', 40, 64, 26); disc(c, '#d5dce5', 38, 61, 23); disc(c, '#c3ccd8', 42, 29, 18); disc(c, '#d5dce5', 40, 27, 15.5);
+    disc(c, '#c3ccd8', 83, 78, 12); disc(c, '#d5dce5', 82, 76, 10); for (const y of [23, 32]) disc(c, dark, 45, y, 1.8);
+    line(c, dark, 2.5, 25, 30, 6, 18); line(c, dark, 2.5, 12, 22, 9, 12); line(c, dark, 2.5, 58, 32, 72, 48);
+  });
+}
+
 export const ODD = { w: 80, h: 100 };
-/** Things from a quiet room, standing where they do not belong. Each stands on the bottom edge, in the middle. */
 function strays(add: Add, name: (item: Item) => string, dark: string, pale: string, warm: string) {
   const draw = (item: Item, path: (c: CanvasRenderingContext2D) => void) => add(name(item), ODD.w, ODD.h, (c) => { c.strokeStyle = dark; c.fillStyle = dark; path(c); });
   const box = (c: CanvasRenderingContext2D, colour: string, x: number, y: number, w: number, h: number, r = 2) => { c.fillStyle = colour; c.beginPath(); c.roundRect(x, y, w, h, r); c.fill(); };
@@ -323,14 +441,12 @@ function strays(add: Add, name: (item: Item) => string, dark: string, pale: stri
   draw('toaster', (c) => {
     box(c, '#c08a4e', 25, 56, 13, 16, 3); box(c, '#c08a4e', 42, 58, 13, 14, 3);
     box(c, pale, 14, 66, 52, 32, 9); box(c, dark, 20, 66, 40, 3, 1); box(c, dark, 62, 76, 8, 5, 2);
-    // A watch, by its chain.
     c.strokeStyle = '#e0a83a'; c.lineWidth = 1.8; c.setLineDash([2.5, 2]); c.beginPath(); c.moveTo(33, 60); c.quadraticCurveTo(20, 58, 21, 80); c.stroke(); c.setLineDash([]);
     c.fillStyle = '#e0a83a'; c.beginPath(); c.arc(21, 86, 6.5, 0, 7); c.fill(); c.fillStyle = '#fffaf0'; c.beginPath(); c.arc(21, 86, 4.6, 0, 7); c.fill(); line(c, '#33213d', 1.2, 21, 86, 21, 83, 21, 86, 23.6, 87);
   });
   draw('slippers', (c) => { for (const x of [8, 42]) { box(c, dark, x, 94, 31, 4, 2); c.fillStyle = warm; c.beginPath(); c.moveTo(x + 9, 95); c.quadraticCurveTo(x + 12, 80, x + 22, 82); c.quadraticCurveTo(x + 32, 86, x + 31, 95); c.fill(); c.fillStyle = pale; c.beginPath(); c.arc(x + 14, 84, 4, 0, 7); c.fill(); } });
   draw('phone', (c) => { c.fillStyle = warm; c.beginPath(); c.moveTo(24, 74); c.lineTo(56, 74); c.lineTo(66, 98); c.lineTo(14, 98); c.fill(); c.fillStyle = pale; c.beginPath(); c.arc(40, 86, 8, 0, 7); c.fill(); c.fillStyle = dark; c.beginPath(); c.arc(40, 86, 3, 0, 7); c.fill(); line(c, dark, 7, 16, 72, 20, 65, 60, 65, 64, 72); });
   draw('clock', (c) => {
-    // The hands are going the wrong way about it: twenty-five past thirteen.
     c.fillStyle = dark; c.beginPath(); c.arc(40, 66, 31, 0, 7); c.fill(); c.fillStyle = pale; c.beginPath(); c.arc(40, 66, 26, 0, 7); c.fill();
     for (let i = 0; i < 13; i++) { const a = (i / 13) * Math.PI * 2; line(c, dark, 2, 40 + Math.sin(a) * 23, 66 - Math.cos(a) * 23, 40 + Math.sin(a) * 19, 66 - Math.cos(a) * 19); }
     line(c, dark, 3.4, 40, 66, 47, 54); line(c, dark, 2.4, 40, 66, 50, 82);
@@ -346,13 +462,9 @@ function strays(add: Add, name: (item: Item) => string, dark: string, pale: stri
 
 export const TALL = { w: 72, h: 112, foot: 106 };
 export const WALK_FRAMES = 10;
-/** Where each of them stands in the drawing of the two. */
 export const PAIR = { w: 150, h: 134, foot: 130, old: 96, kid: 44, apart: 52 };
-/** Heights of the child's hop, 2.5 apart. */
 export const HOPS = 6;
-/** The glass in the window of the last room. */
 export const WINDOW = { x: 292, y: 72, w: 370, h: 262 };
-/** SPOILER: the grown-ups. `tall` is Wren now, `old` is Tomas as he really is, and `kid` is Wren as he remembers them. */
 function people(add: Add) {
   const WREN = '#6d2433', TOMAS = '#2b1c39', INK = '#1f1429', RIM = 'rgba(255,226,170,.8)';
   const grown = (c: CanvasRenderingContext2D, phase: number | null, coat: string, cap: boolean, reach = false) => {
@@ -388,64 +500,68 @@ function people(add: Add) {
     c.strokeStyle = 'rgba(255,240,215,.9)'; c.lineWidth = 1.2; c.beginPath(); c.moveTo(42, h - 40); c.quadraticCurveTo(48, h - 62, 44, h - 82); c.stroke();
     c.fillStyle = '#e5383b'; c.beginPath(); c.ellipse(44, h - 100, 13, 16, 0, 0, 7); c.fill();
   });
-  // The two of them, hand in hand, drawn as one shape so that the light runs around both and no arm looks stuck on.
-  const pair = (c: CanvasRenderingContext2D, phase: number | null, hop: number, who: 'both' | 'old' | 'kid' = 'both') => {
-    // `step` moves a foot in a walk, and `hop` lifts the child off the ground.
+  // They look at each other. ahead: this one (he, if it is both) looks where they are going instead, still holding on behind.
+  // free: not holding on, because he is in the air (fly) or they are apart
+  const pair = (c: CanvasRenderingContext2D, phase: number | null, hop: number, who: 'both' | 'old' | 'kid' = 'both', ahead = false, free?: 'walk' | 'fly') => {
+    const turned = (middle: number, draw: () => void) => { c.save(); if (ahead) { c.translate(middle * 2, 0); c.scale(-1, 1); } draw(); c.restore(); };
     const step = (k: number, size: number) => (phase === null ? [0, 0] : [Math.sin(phase + k) * size, Math.max(0, Math.cos(phase + k)) * size * 0.4]) as [number, number];
-    const [a, b, d, e] = [step(0, 10), step(Math.PI, 10), step(1, 6), step(1 + Math.PI, 6)], up = hop, hand = hop * 0.6;
+    const fly = free === 'fly', [a, b, d, e] = [fly ? [-7, 9] as [number, number] : step(0, 10), fly ? [5, 14] as [number, number] : step(Math.PI, 10), step(1, 6), step(1 + Math.PI, 6)], up = hop, hand = hop * 0.6;
     const line = (pts: number[][], w: number, fill: string) => ({ w, fill, path: () => { c.moveTo(pts[0]![0]!, pts[0]![1]!); for (const q of pts.slice(1)) c.lineTo(q[0]!, q[1]!); } });
     const area = (path: () => void, fill: string) => ({ w: 0, fill, path });
     const RED = '#e5383b', HAIR = '#3b2530', SKIN = '#e2bfa2';
     const old = [
-      ...([[90, a], [102, b]] as const).flatMap(([x, [mx, my]]) => { const out = phase === null && x > 95 ? 6 : -6; return [line([[x, 98], [x + mx, 126 - my]], 7.5, INK), line([[x + mx + out, 127 - my], [x + mx, 127 - my]], 6, INK)]; }),
-      line([[105, 53], [112, 66], [112, 80]], 8, TOMAS), area(() => c.arc(112, 84, 3.4, 0, 7), SKIN),
-      area(() => { c.moveTo(87, 46); c.quadraticCurveTo(96, 42, 105, 46); c.quadraticCurveTo(110, 50, 110, 62); c.lineTo(114, 102); c.quadraticCurveTo(96, 108, 78, 102); c.lineTo(82, 62); c.quadraticCurveTo(82, 50, 87, 46); }, TOMAS),
-      line([[87, 53], [76, 69 - hand * 0.5], [64, 82 - hand]], 8, TOMAS),
+      ...([[90, a], [102, b]] as const).flatMap(([x, [mx, my]]) => { const out = ahead || (phase === null && x > 95) ? 6 : -6; return [line([[x, 98], [x + mx, 126 - my]], 7.5, INK), line([[x + mx + out, 127 - my], [x + mx, 127 - my]], 6, INK)]; }),
+      line(fly ? [[105, 53], [119, 52], [131, 45]] : [[105, 53], [112, 66], [112, 80]], 8, TOMAS), area(() => c.arc(fly ? 134 : 112, fly ? 43 : 84, 3.4, 0, 7), SKIN),
+      area(() => { c.moveTo(87, 46); c.quadraticCurveTo(96, 42, 105, 46); c.quadraticCurveTo(110, 50, 110, 62); c.lineTo(fly ? 124 : 114, fly ? 96 : 102); c.quadraticCurveTo(96, 108, fly ? 68 : 78, fly ? 96 : 102); c.lineTo(82, 62); c.quadraticCurveTo(82, 50, 87, 46); }, TOMAS),
+      ...(free ? [area(() => c.arc(fly ? 58 : 79, fly ? 43 : 84, 3.4, 0, 7), SKIN)] : []),
+      line(fly ? [[87, 53], [73, 52], [61, 45]] : free ? [[87, 53], [80, 66], [79, 80]] : [[87, 53], [76, 69 - hand * 0.5], [64, 82 - hand]], 8, TOMAS),
       area(() => c.ellipse(96, 32, 9, 10.5, 0, 0, 7), SKIN),
     ], kid = [
       ...([[40, d], [48, e]] as const).flatMap(([x, [mx, my]]) => [line([[x, 112 - up], [x + mx, 126 - my - up]], 4.5, INK), line([[x + mx - 3, 127 - my - up], [x + mx, 127 - my - up]], 4.5, INK)]),
-      line([[41, 95 - up], [33, 90 - up], [29, 82 - up]], 4.8, RED), line([[47, 95 - up], [54, 91 - up * 0.8], [60, 85 - hand]], 4.8, RED),
+      line([[41, 95 - up], [33, 90 - up], [29, 82 - up]], 4.8, RED), line(free ? [[47, 95], [53, 100], [56, 107]] : [[47, 95 - up], [54, 91 - up * 0.8], [60, 85 - hand]], 4.8, RED),
       area(() => { c.moveTo(40, 91 - up); c.lineTo(48, 91 - up); c.quadraticCurveTo(52, 102 - up, 57, 114 - up); c.quadraticCurveTo(44, 118 - up, 31, 114 - up); c.quadraticCurveTo(36, 102 - up, 40, 91 - up); }, RED),
-      area(() => c.arc(44, 81 - up, 8.6, 0, 7), HAIR), area(() => c.arc(29, 80 - up, 2.3, 0, 7), SKIN), area(() => c.arc(62, 84 - hand, 3.6, 0, 7), SKIN),
+      area(() => c.arc(44, 81 - up, 8.6, 0, 7), HAIR), area(() => c.arc(29, 80 - up, 2.3, 0, 7), SKIN), area(() => (free ? c.arc(57, 109, 2.6, 0, 7) : c.arc(62, 84 - hand, 3.6, 0, 7)), SKIN),
     ], parts = [...(who === 'kid' ? [] : old), ...(who === 'old' ? [] : kid)];
     for (const rim of [true, false]) for (const { w, fill, path } of parts) {
       c.beginPath(); path();
       if (w || rim) { c.strokeStyle = rim ? RIM : fill; c.lineWidth = w + (rim ? 2.6 : 0); c.stroke(); }
       if (!w) { c.fillStyle = rim ? RIM : fill; c.fill(); }
     }
-    // They are looking at each other.
-    if (who !== 'old') {
+    if (who !== 'old') (who === 'both' ? (_: number, draw: () => void) => draw() : turned)(44, () => {
       c.fillStyle = SKIN; c.beginPath(); c.ellipse(47.5, 82 - up, 5.2, 6, 0, 0, 7); c.fill();
       c.fillStyle = HAIR; c.beginPath(); c.arc(43.5, 77.5 - up, 7.4, 3, 6.3); c.fill();
       c.fillStyle = INK; c.beginPath(); c.arc(50, 81 - up, 1.1, 0, 7); c.fill();
-    }
+    });
     if (who === 'kid') {
-      // The balloon, in the other hand.
       c.strokeStyle = 'rgba(255,240,215,.95)'; c.lineWidth = 1.4; c.beginPath(); c.moveTo(29, 80 - up); c.quadraticCurveTo(21, 62 - up, 24, 42 - up); c.stroke();
       c.beginPath(); c.ellipse(24, 26 - up * 0.6, 12, 15, 0, 0, 7); c.strokeStyle = RIM; c.lineWidth = 2.6; c.stroke(); c.fillStyle = RED; c.fill();
       c.fillStyle = 'rgba(255,255,255,.45)'; c.beginPath(); c.ellipse(19.5, 20 - up * 0.6, 2.5, 4.6, 0.4, 0, 7); c.fill();
     }
     if (who === 'kid') return;
-    c.fillStyle = '#f4efe8'; c.beginPath(); c.ellipse(103, 33, 3.4, 6.5, 0, 0, 7); c.fill(); c.beginPath(); c.ellipse(90.5, 37.5, 5, 2.6, -0.15, 0, 7); c.fill();
-    c.fillStyle = INK; c.beginPath(); c.arc(91, 31.5, 1.1, 0, 7); c.fill();
-    c.fillStyle = '#cf4b45'; c.beginPath(); c.moveTo(86, 27); c.quadraticCurveTo(88, 17, 97, 18); c.quadraticCurveTo(107, 19, 106, 27); c.fill(); c.beginPath(); c.roundRect(79, 25.5, 15, 3.4, 1.7); c.fill();
-    c.strokeStyle = RED; c.lineWidth = 5; c.beginPath(); c.moveTo(89, 45.5); c.quadraticCurveTo(96, 48.5, 104, 45); c.stroke(); c.lineWidth = 4; c.beginPath(); c.moveTo(93, 47); c.lineTo(91, 56); c.stroke();
+    turned(96, () => {
+      c.fillStyle = '#f4efe8'; c.beginPath(); c.ellipse(103, 33, 3.4, 6.5, 0, 0, 7); c.fill(); c.beginPath(); c.ellipse(90.5, 37.5, 5, 2.6, -0.15, 0, 7); c.fill();
+      c.fillStyle = INK; c.beginPath(); c.arc(91, 31.5, 1.1, 0, 7); c.fill();
+      c.fillStyle = '#cf4b45'; c.beginPath(); c.moveTo(86, 27); c.quadraticCurveTo(88, 17, 97, 18); c.quadraticCurveTo(107, 19, 106, 27); c.fill(); c.beginPath(); c.roundRect(79, 25.5, 15, 3.4, 1.7); c.fill();
+      c.strokeStyle = RED; c.lineWidth = 5; c.beginPath(); c.moveTo(89, 45.5); c.quadraticCurveTo(96, 48.5, 104, 45); c.stroke(); c.lineWidth = 4; c.beginPath(); c.moveTo(93, 47); c.lineTo(91, 56); c.stroke();
+    });
   };
   add('pair', 150, 134, (c) => pair(c, null, 0));
-  for (let i = 0; i < WALK_FRAMES; i++) add(`pair.walk${i}`, 150, 134, (c) => pair(c, (i / WALK_FRAMES) * Math.PI * 2, 0));
+  for (let i = 0; i < WALK_FRAMES; i++) add(`pair.walk${i}`, 150, 134, (c) => pair(c, (i / WALK_FRAMES) * Math.PI * 2, 0, 'both', true));
   for (let i = 1; i <= HOPS; i++) add(`pair.hop${i}`, 150, 134, (c) => pair(c, null, i * 2.5));
-  // Each of them alone, for the water. Drawn where they stand in the pair, so their hands meet when they are `PAIR.apart` from each other.
+  // keep them where they stand in the pair, so the hands still meet at PAIR.apart
   for (const who of ['old', 'kid'] as const) {
     add(`true.${who}`, 150, 134, (c) => pair(c, null, 0, who));
     for (let i = 0; i < WALK_FRAMES; i++) add(`true.${who}.walk${i}`, 150, 134, (c) => pair(c, (i / WALK_FRAMES) * Math.PI * 2, 0, who));
+    for (let i = 0; i < WALK_FRAMES; i++) add(`true.${who}.ahead${i}`, 150, 134, (c) => pair(c, (i / WALK_FRAMES) * Math.PI * 2, 0, who, true));
+    for (let i = 0; i < WALK_FRAMES; i++) add(`true.${who}.free${i}`, 150, 134, (c) => pair(c, (i / WALK_FRAMES) * Math.PI * 2, 0, who, who === 'old', 'walk'));
+    add(`true.${who}.free`, 150, 134, (c) => pair(c, null, 0, who, who === 'old', 'walk'));
   }
-  // His hand goes up with the child's.
+  add('true.old.fly', 150, 134, (c) => pair(c, null, 0, 'old', true, 'fly'));
   for (const who of ['old', 'kid'] as const) for (let i = 1; i <= HOPS; i++) add(`true.${who}.hop${i}`, 150, 134, (c) => pair(c, null, i * 2.5, who));
   add('cap', TILE + 1, 14, (c, w) => {
     c.fillStyle = '#f6f4f1'; c.beginPath(); c.moveTo(0, 12); c.quadraticCurveTo(1, 4, 8, 4); c.quadraticCurveTo(15, 0, 21, 4); c.quadraticCurveTo(w, 4, w, 12); c.quadraticCurveTo(24, 14, 19, 11); c.quadraticCurveTo(11, 15, 7, 11); c.fill();
   });
 
-  // The room behind the whole story. The curtains have the tents' stripes, and the window stands where the sun was.
   const { x: wx, y: wy, w: ww, h: wh } = WINDOW;
   add('home.day', ww, wh, (c, w, h) => {
     const light = c.createLinearGradient(0, 0, 0, h); light.addColorStop(0, '#a9c4cc'); light.addColorStop(0.6, '#f6d7ae'); light.addColorStop(1, '#ffeccb');
@@ -463,9 +579,8 @@ function people(add: Add) {
     const wall = c.createLinearGradient(0, 0, w, h); wall.addColorStop(0, '#8b7078'); wall.addColorStop(1, '#5a4655');
     c.fillStyle = wall; c.fillRect(0, 0, w, h);
     c.fillStyle = '#41303f'; c.fillRect(0, 470, w, 70); c.fillStyle = '#a58a86'; c.fillRect(0, 460, w, 10);
-    // A rug under them both.
     c.fillStyle = '#7a3f47'; c.beginPath(); c.ellipse(482, 500, 250, 26, 0, 0, 7); c.fill(); c.strokeStyle = '#d9b48f'; c.lineWidth = 2.5; c.beginPath(); c.ellipse(482, 500, 234, 21, 0, 0, 7); c.stroke();
-    // The glass is a hole. What is seen in it is drawn behind: see Window.ts.
+    // cut the glass out, Window.ts draws behind it
     c.clearRect(wx, wy, ww, wh);
     c.strokeStyle = '#e9dccb'; c.lineWidth = 9; c.strokeRect(wx, wy, ww, wh); c.lineWidth = 3.5; c.beginPath(); c.moveTo(wx, wy + 70); c.lineTo(wx + ww, wy + 70); c.stroke();
     c.fillStyle = '#e9dccb'; c.beginPath(); c.roundRect(wx - 16, wy + wh, ww + 32, 11, 3); c.fill(); c.fillStyle = 'rgba(40,20,40,.25)'; c.fillRect(wx - 10, wy + wh + 11, ww + 20, 4);
@@ -475,42 +590,34 @@ function people(add: Add) {
       c.beginPath(); c.moveTo(x0, 30); c.lineTo(x0 + 14.5, 30); c.quadraticCurveTo(x0 + 14.5 + tie * 7, 230, x0 + 14.5 + tie * 3, 392); c.lineTo(x0 + tie * 3, 392); c.quadraticCurveTo(x0 + tie * 7, 230, x0, 30); c.fill();
     }
     c.fillStyle = '#3a2b3b'; c.beginPath(); c.roundRect(wx - 58, 23, ww + 116, 8, 4); c.fill(); for (const x of [wx - 58, wx + ww + 58]) { c.beginPath(); c.arc(x, 27, 7, 0, 7); c.fill(); }
-    // The door, open a little, with the corridor's light behind it.
     c.fillStyle = '#33253a'; c.fillRect(20, 118, 118, 344); c.fillStyle = '#f7dfb4'; c.fillRect(28, 126, 102, 336); c.fillStyle = '#6b4c50'; c.beginPath(); c.moveTo(28, 126); c.lineTo(112, 134); c.lineTo(112, 470); c.lineTo(28, 462); c.fill();
     c.strokeStyle = 'rgba(0,0,0,.16)'; c.lineWidth = 3; c.strokeRect(42, 156, 54, 110); c.strokeRect(42, 292, 54, 130); c.fillStyle = '#e0b25a'; c.beginPath(); c.arc(103, 300, 4, 0, 7); c.fill();
-    // A small table on each side, and a shelf.
     for (const [x, tw, top] of [[152, 84, 402], [772, 138, 398]] as const) { c.fillStyle = '#33253a'; c.beginPath(); c.roundRect(x, top, tw, 8, 3); c.fill(); c.fillRect(x + 10, top + 6, 7, 482 - top - 6); c.fillRect(x + tw - 17, top + 6, 7, 482 - top - 6); }
     c.fillStyle = '#33253a'; c.beginPath(); c.roundRect(738, 292, 160, 7, 3); c.fill(); for (const x of [758, 872]) c.fillRect(x, 299, 5, 12);
-    // Tea, in a cup with one handle.
     c.strokeStyle = '#efe4d0'; c.lineWidth = 3; c.beginPath(); c.arc(799, 388, 5, -1.5, 1.5); c.stroke(); c.fillStyle = '#efe4d0'; c.beginPath(); c.roundRect(780, 379, 19, 18, [2, 2, 6, 6]); c.fill(); c.fillRect(775, 396, 30, 2.5);
-    // The clock that has been ticking all along. Its hands are drawn by the scene.
     c.fillStyle = '#efe4d0'; c.beginPath(); c.arc(196, 150, 31, 0, 7); c.fill(); c.strokeStyle = '#3a2b3b'; c.lineWidth = 5; c.stroke();
     c.lineWidth = 2; for (let k = 0; k < 12; k++) { const a = (k * Math.PI) / 6; c.beginPath(); c.moveTo(196 + Math.sin(a) * 25, 150 - Math.cos(a) * 25); c.lineTo(196 + Math.sin(a) * (k % 3 ? 23 : 20), 150 - Math.cos(a) * (k % 3 ? 23 : 20)); c.stroke(); }
   });
   add('home.balloon', 40, 50, (c) => { c.fillStyle = '#e5383b'; c.beginPath(); c.ellipse(20, 21, 15, 18.5, 0, 0, 7); c.fill(); c.beginPath(); c.moveTo(20, 38); c.lineTo(15.5, 44); c.lineTo(24.5, 44); c.fill(); c.fillStyle = 'rgba(255,255,255,.45)'; c.beginPath(); c.ellipse(14, 14, 3.4, 6, 0.5, 0, 7); c.fill(); });
   const lit = (c: CanvasRenderingContext2D, fill: string, path: () => void, rim = 2.4) => { c.beginPath(); path(); c.strokeStyle = 'rgba(255,230,185,.6)'; c.lineWidth = rim; c.stroke(); c.fillStyle = fill; c.fill(); };
   const stroke = (c: CanvasRenderingContext2D, colour: string, size: number, path: () => void) => { c.strokeStyle = colour; c.lineWidth = size; c.beginPath(); path(); c.stroke(); };
-  // Both sit in textures 240 by 270, with the floor at the bottom edge. Arms and heads are apart, so that they can move.
+  // both are 240x270 with the floor at the bottom edge
   add('home.tomas', 240, 270, (c, _w, h) => {
     c.fillStyle = '#33253a'; for (const x of [70, 196]) c.fillRect(x, h - 22, 10, 22);
-    // The armchair, seen from the side: its back, and then the seat.
     c.fillStyle = '#5e4454'; c.beginPath(); c.moveTo(150, 72); c.quadraticCurveTo(156, 48, 186, 50); c.quadraticCurveTo(218, 52, 218, 84); c.lineTo(212, 246); c.lineTo(146, 246); c.fill();
     c.fillStyle = '#6a4d5e'; c.beginPath(); c.roundRect(64, 184, 140, 64, 12); c.fill();
-    // Far leg, near leg, shoes.
     stroke(c, '#1c1427', 20, () => { c.moveTo(140, 172); c.lineTo(80, 173); c.lineTo(76, h - 18); });
     stroke(c, '#2a2038', 22, () => { c.moveTo(142, 176); c.lineTo(66, 177); c.lineTo(60, h - 18); });
     c.fillStyle = '#17101f'; c.beginPath(); c.roundRect(50, h - 15, 36, 13, 6); c.fill(); c.beginPath(); c.roundRect(32, h - 15, 40, 14, 6); c.fill();
-    // His coat. It fits him.
     lit(c, '#3a2849', () => { c.moveTo(112, 98); c.quadraticCurveTo(134, 86, 156, 102); c.quadraticCurveTo(172, 136, 170, 188); c.lineTo(88, 190); c.quadraticCurveTo(82, 176, 92, 166); c.quadraticCurveTo(106, 152, 104, 128); c.quadraticCurveTo(104, 110, 112, 98); });
     c.fillStyle = '#e0a83a'; for (const y of [122, 140, 158]) { c.beginPath(); c.arc(112 - (y - 122) * 0.12, y, 2.3, 0, 7); c.fill(); }
   });
-  /** The near arm of the chair goes in front of him, so that he sits in it and not on it. */
   add('home.arm', 240, 270, (c, _w, h) => {
     c.fillStyle = '#75566a'; c.beginPath(); c.roundRect(104, 176, 106, h - 196, 10); c.fill();
     c.fillStyle = '#8a677b'; c.beginPath(); c.roundRect(94, 162, 118, 23, 11); c.fill(); c.fillStyle = 'rgba(255,235,200,.16)'; c.beginPath(); c.roundRect(100, 164, 104, 5, 3); c.fill();
   });
   for (const [name, open] of [['home.tomas.head', false], ['home.tomas.look', true]] as const) add(name, 90, 90, (c) => {
-    // Neck at 48,78.
+    // neck is at 48,78
     c.fillStyle = '#d3ad8f'; c.beginPath(); c.roundRect(40, 58, 19, 22, 5); c.fill();
     c.fillStyle = '#f4efe8'; c.beginPath(); c.ellipse(58, 44, 13, 18, 0.1, 0, 7); c.fill();
     lit(c, '#e2bfa2', () => { c.ellipse(43, 44, 19, 22, 0, 0, 7); }, 1.8);
@@ -522,29 +629,24 @@ function people(add: Add) {
     else stroke(c, '#5b3d3a', 1.8, () => { c.moveTo(30, 42); c.quadraticCurveTo(34, 44.5, 38, 42); });
     c.fillStyle = '#cf4b45'; c.beginPath(); c.moveTo(20, 30); c.quadraticCurveTo(24, 11, 48, 13); c.quadraticCurveTo(70, 15, 67, 30); c.quadraticCurveTo(44, 25, 20, 30); c.fill();
     c.fillStyle = '#9c3338'; c.beginPath(); c.roundRect(10, 26, 26, 5.5, 3); c.fill();
-    // The red scarf.
     stroke(c, '#e5383b', 11, () => { c.moveTo(36, 78); c.quadraticCurveTo(48, 83, 61, 77); }); stroke(c, '#c92f34', 9, () => { c.moveTo(42, 81); c.lineTo(39, 88); });
   });
   add('home.wren', 240, 270, (c, _w, h) => {
-    // A visitor's chair, pulled up close: back leg and back in one, a cushion, and a seat.
     stroke(c, '#33253a', 8, () => { c.moveTo(50, 104); c.quadraticCurveTo(60, 160, 60, 192); c.lineTo(52, h - 4); c.moveTo(126, 196); c.lineTo(130, h - 4); });
     stroke(c, '#5e4454', 13, () => { c.moveTo(55, 106); c.quadraticCurveTo(62, 134, 63, 158); });
     c.fillStyle = '#33253a'; c.beginPath(); c.roundRect(54, 190, 82, 9, 4); c.fill(); c.fillStyle = '#5e4454'; c.beginPath(); c.roundRect(58, 183, 78, 9, 4); c.fill();
-    // Legs. The knee is round, and the trousers stop above the shoes.
     stroke(c, '#1c2438', 19, () => { c.moveTo(94, 173); c.lineTo(143, 174); c.quadraticCurveTo(150, 174, 150, 184); c.lineTo(146, h - 20); });
     stroke(c, '#2b3753', 21, () => { c.moveTo(92, 174); c.lineTo(155, 176); c.quadraticCurveTo(164, 176, 164, 187); c.lineTo(161, h - 20); });
     c.fillStyle = '#17101f'; for (const x of [138, 152]) { c.beginPath(); c.moveTo(x, h - 2); c.lineTo(x, h - 13); c.quadraticCurveTo(x + 10, h - 19, x + 20, h - 13); c.quadraticCurveTo(x + 36, h - 10, x + 36, h - 2); c.fill(); }
-    // The jumper: a straight back, a rounded shoulder, and a hem that folds over the lap.
     lit(c, '#8c2f3a', () => {
       c.moveTo(91, 93); c.quadraticCurveTo(76, 97, 72, 116); c.quadraticCurveTo(67, 146, 71, 178); c.quadraticCurveTo(72, 187, 82, 187);
       c.lineTo(104, 187); c.quadraticCurveTo(122, 186, 121, 170); c.quadraticCurveTo(128, 136, 118, 110); c.quadraticCurveTo(115, 98, 107, 93); c.closePath();
     });
     stroke(c, '#74242f', 5, () => { c.moveTo(77, 184); c.lineTo(106, 184); c.quadraticCurveTo(118, 183, 118.5, 171); });
-    // The collar goes in front of the neck.
     stroke(c, '#a63a46', 8, () => { c.moveTo(91, 94); c.quadraticCurveTo(99, 99, 108, 94); });
   });
   for (const [name, open] of [['home.wren.head', false], ['home.wren.look', true]] as const) add(name, 90, 90, (c) => {
-    // Neck at 40,78.
+    // neck is at 40,78
     c.fillStyle = '#c99a7a'; c.beginPath(); c.roundRect(32, 58, 15, 22, 5); c.fill();
     c.fillStyle = '#33202b'; c.beginPath(); c.moveTo(56, 20); c.quadraticCurveTo(28, 10, 18, 36); c.quadraticCurveTo(12, 62, 24, 74); c.quadraticCurveTo(40, 72, 40, 50); c.fill();
     lit(c, '#dcae8d', () => c.ellipse(48, 44, 17, 21, 0, 0, 7), 1.8);
@@ -556,7 +658,6 @@ function people(add: Add) {
   });
 }
 
-/** Every moving piece of scenery is its own texture, so it can be animated or replaced alone. */
 function scenery(add: Add, at: (n: string) => string, p: Palette) {
   add(at('night'), 960, 540, (c, w, h) => {
     const g = c.createLinearGradient(0, 0, 0, h); g.addColorStop(0, '#120d24'); g.addColorStop(1, '#33294f');
@@ -592,7 +693,6 @@ function scenery(add: Add, at: (n: string) => string, p: Palette) {
     });
   }
   add(at('string'), STRING.w, STRING.sag + 6, (c, w) => { c.strokeStyle = p.near; c.lineWidth = 2; c.beginPath(); c.moveTo(0, 2); c.quadraticCurveTo(w / 2, 2 + STRING.sag * 2, w, 2); c.stroke(); });
-  // Tall enough that its foot is always out of sight behind the ground.
   add(at('pole'), 34, 500, (c) => {
     c.fillStyle = p.near;
     c.beginPath(); c.moveTo(14.5, 14); c.lineTo(19.5, 14); c.lineTo(21, 500); c.lineTo(13, 500); c.fill();
@@ -606,7 +706,6 @@ function scenery(add: Add, at: (n: string) => string, p: Palette) {
     c.globalAlpha = 1; c.beginPath(); c.arc(10, 10, 3, 0, 7); c.fill();
   });
 
-  // The Midway's own skyline: a helter-skelter and a row of stalls.
   add(at('tower'), 130, 330, (c, w, h) => {
     c.fillStyle = p.mid; c.beginPath(); c.moveTo(48, 70); c.lineTo(82, 70); c.lineTo(100, h); c.lineTo(30, h); c.fill();
     c.beginPath(); c.moveTo(65, 18); c.lineTo(92, 72); c.lineTo(38, 72); c.fill(); c.fillRect(63.5, 0, 3, 22);
@@ -623,7 +722,6 @@ function scenery(add: Add, at: (n: string) => string, p: Palette) {
     for (let i = 0; i < 8; i += 2) { c.beginPath(); c.moveTo(24 + (i * (w - 48)) / 8, 12); c.lineTo(24 + ((i + 1) * (w - 48)) / 8, 12); c.lineTo(((i + 1) * w) / 8, 52); c.arc((i + 0.5) * (w / 8), 52, w / 16, 0, Math.PI); c.fill(); }
     c.fillStyle = p.light; c.globalAlpha = 0.16; c.fillRect(26, 66, w - 52, 38); c.globalAlpha = 1;
   });
-  // The moon stands exactly where the sun will be, and becomes it.
   add('moon', 400, 400, (c) => {
     const g = c.createRadialGradient(200, 200, 60, 200, 200, 200); g.addColorStop(0, 'rgba(255,240,214,.42)'); g.addColorStop(0.45, 'rgba(255,240,214,.12)'); g.addColorStop(1, 'rgba(255,240,214,0)');
     c.fillStyle = g; c.fillRect(0, 0, 400, 400);
@@ -665,7 +763,6 @@ function scenery(add: Add, at: (n: string) => string, p: Palette) {
     c.fillStyle = '#f2c14e'; c.beginPath(); c.arc(30, 26, 15, Math.PI, 0); c.lineTo(48, 32); c.lineTo(12, 32); c.fill(); c.beginPath(); c.arc(30, 35, 4, 0, 7); c.fill();
     c.fillStyle = p.trimB; c.fillRect(w / 2 - 6, h - 26, 12, 8);
   });
-  // Rides. The flat top of each lines up with the block the player stands on.
   add('horse', 100, 150, (c) => {
     const g = c.createLinearGradient(0, 0, 0, 90); g.addColorStop(0, 'rgba(255,223,154,0)'); g.addColorStop(1, p.light);
     c.strokeStyle = g; c.lineWidth = 4; c.beginPath(); c.moveTo(50, 0); c.lineTo(50, 90); c.stroke();
@@ -722,12 +819,7 @@ function scenery(add: Add, at: (n: string) => string, p: Palette) {
   });
 }
 
-/**
- * A small figure in a coat far too big, flat cap pulled low. The face is never
- * shown. SPOILER: it must read as a child on first play and an old man on second.
- * The loose end of the scarf is not drawn here: scenes/Hero.ts moves it live.
- */
-function figure(c: CanvasRenderingContext2D, pose: Pose, p: Palette) {
+function figure(c: CanvasRenderingContext2D, pose: Pose, p: Palette, inside = false) {
   const { legs = [-3, 3], lift = [0, 0], lean = 1, arm = 0, flare = 0, sink = 0, nod = 0, shrug = 0, hand, sit } = pose;
   const x = 32, foot = PLAYER_ART.foot, hip = foot - 9 + sink * 0.5, neck = foot - PLAYER_ART.neck + sink - shrug;
   const outline = (path: () => void, fill: string) => {
@@ -745,10 +837,15 @@ function figure(c: CanvasRenderingContext2D, pose: Pose, p: Palette) {
     c.quadraticCurveTo(x + 11 + flare * 0.7, neck + 10, x + 13 + flare, hem);
     c.quadraticCurveTo(x + flare * 0.3, hem + 4 - Math.max(0, flare) * 0.9, x - 13 - flare, hem);
     c.quadraticCurveTo(x - 10 - flare * 0.7, neck + 9, x - 5 + lean, neck);
-  }, p.coat);
+  }, inside ? '#d8bd92' : p.coat);
+  // the lining: its seams, and the label that should be at the back of his neck
+  if (inside) {
+    c.strokeStyle = '#8c6a48'; c.lineWidth = 1.1; c.setLineDash([2.2, 1.8]);
+    for (const k of [-0.62, 0, 0.62]) { c.beginPath(); c.moveTo(x + lean + k * 6, neck + 3); c.quadraticCurveTo(x + k * (9 + flare * 0.5), neck + 12, x + k * (12 + flare), hem - Math.abs(k) * 1.5); c.stroke(); }
+    c.setLineDash([]); c.fillStyle = '#fff3dc'; c.fillRect(x + lean - 3.5, neck + 3, 5.5, 3.4);
+  }
   c.strokeStyle = 'rgba(255,226,170,.28)'; c.lineWidth = 1; c.beginPath(); c.moveTo(x + 3 + lean, neck + 3); c.quadraticCurveTo(x + 5, neck + 12, x + 4, hem + 1); c.stroke();
-  // Sleeves, longer than the arms.
-  c.strokeStyle = p.ink; c.lineWidth = 6; c.beginPath(); c.moveTo(x + lean, neck + 4);
+  c.strokeStyle = inside ? '#b8976c' : p.ink; c.lineWidth = 6; c.beginPath(); c.moveTo(x + lean, neck + 4);
   if (hand === 'back') c.quadraticCurveTo(x - 9, neck + 8, x - 7, neck + 14);
   else if (hand === 'up') c.lineTo(x + 5, neck - 17);
   else if (hand === 'belly') { c.quadraticCurveTo(x - 7, neck + 13, x + 5, foot - PLAYER_ART.neck + 17); }
@@ -759,9 +856,9 @@ function figure(c: CanvasRenderingContext2D, pose: Pose, p: Palette) {
   c.strokeStyle = p.balloon; c.lineWidth = 4; c.beginPath(); c.moveTo(x - 4 + lean, neck + 0.5); c.lineTo(x + 6 + lean, neck + 0.5); c.stroke();
   c.save(); c.translate(x + lean, neck - 1); c.rotate(nod); c.translate(-x - lean, 1 - neck);
   outline(() => { c.arc(x + 1 + lean, neck - 7.5, 7, 0, 7); }, p.ink);
-  c.fillStyle = p.trimB; c.beginPath(); c.ellipse(x + lean, neck - 11.5, 9, 4.6, -0.08, 0, 7); c.fill();
+  // the same red cap everywhere. In a chapter's own colours it vanishes into the sky
+  c.fillStyle = PALETTES[1]!.trimB; c.beginPath(); c.ellipse(x + lean, neck - 11.5, 9, 4.6, -0.08, 0, 7); c.fill();
   c.fillStyle = p.ink; c.beginPath(); c.roundRect(x + 3 + lean, neck - 10.5, 9.5, 2.6, 1.3); c.fill();
   c.restore();
-  // The hand is in front of his face.
-  if (hand === 'eye') { c.strokeStyle = p.coat; c.lineWidth = 5.4; c.beginPath(); c.moveTo(x + 11, neck + 6); c.lineTo(x + 8.5 + lean, neck - 5); c.stroke(); }
+  if (hand === 'eye') { c.strokeStyle = inside ? '#b8976c' : p.coat; c.lineWidth = 5.4; c.beginPath(); c.moveTo(x + 11, neck + 6); c.lineTo(x + 8.5 + lean, neck - 5); c.stroke(); }
 }

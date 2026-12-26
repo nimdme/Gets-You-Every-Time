@@ -1,7 +1,6 @@
 import { expect, it } from 'vitest';
 import { Pace } from '../../src/core/pace.ts';
 
-/** Runs for a while on a machine whose frames take `cost(level)` milliseconds, and lists every change. */
 function run(cost: (level: number) => number, frames = 3000) {
   const p = new Pace([2, 1.5, 1]), seen: number[] = [];
   let level = 2;

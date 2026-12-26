@@ -3,7 +3,6 @@ import { RES } from '../art/textures.ts';
 
 type Emitter = Phaser.GameObjects.Particles.ParticleEmitter;
 
-/** Dust, confetti, sparks and landing blasts. */
 export class Effects {
   calm = false;
   private scene: Phaser.Scene;
@@ -12,6 +11,7 @@ export class Effects {
   private soft: Emitter;
   private scraps: Emitter;
   private sparks: Emitter;
+  private bits: Emitter;
   private motes: Emitter;
   private moteWait = 0;
   private rockets: Emitter[];
@@ -33,6 +33,10 @@ export class Effects {
       speed: { min: 30, max: 170 }, lifespan: { min: 400, max: 950 }, scale: { start: 0.34, end: 0 }, alpha: { start: 1, end: 0 },
       gravityY: -50, tint: [0xffdf9a, 0xffb65c, 0xfff1c9], emitting: false,
     }).setDepth(21);
+    this.bits = scene.add.particles(0, 0, 'scrap', {
+      speed: { min: 90, max: 300 }, angle: { min: 215, max: 325 }, gravityY: 1100, lifespan: { min: 350, max: 800 },
+      scale: { start: 0.7, end: 0.2 }, rotate: { min: 0, max: 720 }, tint: [0x7a4f35, 0xa5642f, 0x33213d], emitting: false,
+    }).setDepth(20);
     this.rockets = [[0xffdf9a, 0xfff1c9], [0xff7a66, 0xffc2a0], [0x9ad8d2, 0xfff1c9]].map((tint) => scene.add.particles(0, 0, 'puff', {
       speed: { min: 60, max: 210 }, lifespan: { min: 900, max: 1900 }, scale: { start: 0.3, end: 0.02 }, alpha: { start: 1, end: 0 },
       gravityY: 70, tint, emitting: false,
@@ -43,7 +47,6 @@ export class Effects {
     }).setDepth(15);
   }
 
-  /** A firework, behind the rooms but in front of the sky. */
   firework(x: number, y: number, colour: number): void {
     const e = this.rockets[colour % this.rockets.length]!;
     e.explode(this.n(46), x, y);
@@ -64,7 +67,7 @@ export class Effects {
   step(x: number, y: number): void { if (!this.calm) this.soft.explode(1, x, y - 2); }
   jump(x: number, y: number): void { this.soft.explode(this.n(5), x, y - 2); }
 
-  /** The further the fall, the bigger the blast. `power` runs from 0 to 1. */
+  // power is 0 to 1
   land(x: number, y: number, power: number): void {
     const count = this.n(2 + power * 12);
     this.left.explode(count, x - 5, y - 3);
@@ -74,9 +77,10 @@ export class Effects {
   }
   crumble(x: number, y: number, w: number): void { for (let i = 0; i < w; i += 22) this.soft.explode(this.n(2), x + i + 10, y + 4); }
   confetti(x: number, y: number, count: number): void { this.scraps.explode(this.n(count), x, y); }
+  // splinters and bits of floor
+  chips(x: number, y: number, count: number): void { this.bits.explode(this.n(count), x, y); }
   spark(x: number, y: number, count: number): void { this.sparks.explode(this.n(count), x, y); }
 
-  /** Rising steam. Returned so the room can remove it. */
   steam(x: number, y: number, w: number, h: number, speed: number): Emitter {
     const e = this.scene.add.particles(0, 0, 'puff', {
       x: { min: x + 8, max: x + w - 8 }, y: y + h, speedY: { min: -speed * 1.15, max: -speed * 0.75 }, speedX: { min: -9, max: 9 },
@@ -86,7 +90,6 @@ export class Effects {
     e.fastForward(2500);
     return e;
   }
-  /** Slow drifting lights in the air around the view. */
   drift(secs: number, x: number, y: number): void {
     if (this.calm || (this.moteWait -= secs) > 0) return;
     this.moteWait = 0.35;

@@ -14,7 +14,7 @@ export interface ParsedRoom {
   balloon: { x: number; y: number };
 }
 
-/** Places screens side by side. Each is bottom-aligned and padded to 32 tiles. */
+// puts screens side by side, lined up at the bottom
 export function screens(...parts: string[][]): string[] {
   const rows = Math.max(...parts.map((p) => p.length));
   return Array.from({ length: rows }, (_, y) => parts.map((p) => {
@@ -24,7 +24,7 @@ export function screens(...parts: string[][]): string[] {
   }).join(''));
 }
 
-/** Draws a map from pieces: `[left, top, width, tile, height = 1]`. Easier than typing tall or wide rooms by hand. */
+// pieces are [left, top, width, tile, height = 1]
 export function build(cols: number, rows: number, pieces: [x: number, y: number, w: number, tile: string, h?: number][]): string[] {
   const grid = Array.from({ length: rows }, () => Array<string>(cols).fill('.'));
   for (const [x, y, w, tile, h = 1] of pieces) for (let j = y; j < Math.min(rows, y + h); j++) for (let i = x; i < x + w; i++) {
@@ -34,7 +34,6 @@ export function build(cols: number, rows: number, pieces: [x: number, y: number,
   return grid.map((r) => r.join(''));
 }
 
-/** Turns a room's text map into geometry, and rejects mistakes loudly. */
 export function parseRoom(def: RoomDef): ParsedRoom {
   const rows = def.height ?? ROWS;
   const fail = (why: string): never => { throw new Error(`Room ${def.id}: ${why}`); };
@@ -65,15 +64,22 @@ export function parseRoom(def: RoomDef): ParsedRoom {
   const signs = new Set((def.signs ?? []).map((s) => s.id));
   const need = (id: string) => { if (!known.has(id)) fail(`unknown block "${id}"`); };
   def.hidden?.forEach(need);
-  def.springs?.forEach(need);
+  for (const d of def.drums ?? []) { need(d.block); if (blocks.find((b) => b.id === d.block)?.w !== 3) fail(`drum "${d.block}" is not three tiles wide`); }
+  // the coat may only change where he is walking
+  for (const edge of (def.insideOut ?? []).flat()) if (edge > 0 && edge < cols && !solid.some((row, y) => [-3, -2, -1, 0, 1, 2].every((d) => row[edge + d] && !solid[y - 1]?.[edge + d]))) fail(`the coat changes at ${edge}, where there is no floor`);
   def.loops?.forEach((l) => need(l.block));
   Object.keys(def.looks ?? {}).forEach(need);
   for (const id of [...(def.orbits ?? []).map((o) => o.block), ...Object.keys(def.words ?? {}), ...(def.belts ?? []).flatMap((b) => b.blocks), ...(def.blinks ?? []).map((b) => b.block), ...(def.unseen ?? []), ...(def.unreal ?? [])]) need(id);
-  for (const b of [...(def.benches ?? []), ...(def.pictures ?? [])]) if (!solid[b.y + 1]?.[b.x]) fail(`bench or picture at ${b.x},${b.y} is not on solid ground`);
+  for (const b of [...(def.benches ?? []), ...(def.pictures ?? []), ...(def.scenery ?? [])]) if (!solid[b.y + 1]?.[b.x]) fail(`bench, picture or scenery at ${b.x},${b.y} is not on solid ground`);
+  const risks = new Set((def.hazards ?? []).map((h) => h.id));
+  if (risks.size !== (def.hazards ?? []).length) fail('two hazards share a name');
+  if (def.companion && risks.size) fail('nothing may hurt him while they are together');
+  for (const h of def.hazards ?? []) if (h.look !== 'nails' && !h.waits && !(h.every && h.every >= h.secs)) fail(`hazard "${h.id}" never starts`);
   for (const trap of def.traps) {
     if ('landOn' in trap.when) need(trap.when.landOn);
     for (const a of trap.actions) {
       if ('block' in a) need(a.block);
+      if (a.do === 'strike' && !risks.has(a.hazard)) fail(`unknown hazard "${a.hazard}"`);
       if (a.do === 'sign' && !signs.has(a.sign)) fail(`unknown sign "${a.sign}"`);
     }
   }

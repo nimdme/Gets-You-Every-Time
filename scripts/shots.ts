@@ -1,4 +1,5 @@
-// Saves a screenshot of the title and every room: node scripts/shots.ts <output-folder> [base-url]
+// Screenshots the title and every room.
+// node scripts/shots.ts <output-folder> [base-url]
 import { chromium } from '@playwright/test';
 const [out, url = 'http://localhost:5173'] = process.argv.slice(2);
 const browser = await chromium.launch();
@@ -15,7 +16,7 @@ await Promise.all(([['desktop', 1280, 720, false], ['phone', 844, 390, true], ['
     await page.screenshot({ path: `${out}/${name}-room${i + 1}.png` });
   }
   if (name === 'desktop') {
-    // Step the simulation directly: waiting for real play is slow without a graphics card.
+    // step the sim ourselves, real time takes ages without a GPU
     await page.evaluate(() => {
       const g = (window as any).__game;
       g.save.room = 0; g.save.attempt = 0; g.play();
@@ -23,7 +24,7 @@ await Promise.all(([['desktop', 1280, 720, false], ['phone', 844, 390, true], ['
       const { sim } = g.scene;
       while (!sim.state.blocks[0].dropping) sim.step(right);
       for (let i = 0; i < 12; i++) sim.step(right);
-      g.scene.mode = 'attract'; // Holds this moment on screen.
+      g.scene.mode = 'attract';
     });
     await page.waitForTimeout(500);
     await page.screenshot({ path: `${out}/${name}-falling.png` });

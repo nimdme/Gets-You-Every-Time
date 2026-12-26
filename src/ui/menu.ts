@@ -1,11 +1,16 @@
 import { CARE } from '../content/care.ts';
+import type { Harm } from '../content/history.ts';
 import type { Settings } from '../core/save.ts';
 import { canBuzz, canFill, fill, isFull, turned } from './phone.ts';
 
 export interface Choice { label: string; main?: boolean; icon?: 'gear'; run: () => void }
-interface Sign { heading: string; text?: string[]; note?: string; choices: Choice[]; settings?: { value: Settings; change: () => void }; back?: () => void }
+interface Sign { kind?: 'pause'; heading: string; text?: string[]; note?: string; choices: Choice[]; settings?: { value: Settings; change: () => void }; back?: () => void }
+// a line, whole or not, a heading, or a note on a scrap of paper
+export type Told = { kind: 'chapter'; small: string; text: string } | { kind: 'line'; text: string; who?: string; harm?: Harm } | { kind: 'scrap'; text: string };
+// how long to rest on a line before it comes back, in ms, by how far it has gone
+const COMES_BACK = { 1: 800, 2: 1300, 3: 2000 };
 type Kind = 'title' | 'sign' | 'care';
-/** Long enough for a menu to leave. Keep it in step with `sign-up` in style.css. */
+// same as sign-up in style.css, change both
 const LEAVE = 320;
 
 const make = <K extends keyof HTMLElementTagNameMap>(tag: K, className = '', text = ''): HTMLElementTagNameMap[K] => {
@@ -17,12 +22,10 @@ const make = <K extends keyof HTMLElementTagNameMap>(tag: K, className = '', tex
 const GEAR = '<svg viewBox="-12 -12 24 24" aria-hidden="true"><circle r="6" fill="none" stroke="currentColor" stroke-width="4.4"/><g stroke="currentColor" stroke-width="4.4" stroke-linecap="round"><path d="M0-9.4V9.4M-9.4 0H9.4M-6.6-6.6 6.6 6.6M-6.6 6.6 6.6-6.6" stroke-dasharray="2.2 14.4 2.2 0"/></g></svg>';
 const BALLOON = '<svg class="balloon" viewBox="0 0 60 150" aria-hidden="true"><path d="M30 73q9 24 0 42t-2 34" fill="none" stroke="#fbe6c2" stroke-width="1.8"/><g class="head"><ellipse cx="30" cy="36" rx="26" ry="32" fill="#e5383b"/><path d="M30 66l-7 9h14z" fill="#e5383b"/><ellipse cx="19" cy="24" rx="5.5" ry="10" fill="#fff" opacity=".42" transform="rotate(24 19 24)"/></g></svg>';
 
-/** Menus are ordinary HTML, so they work with a keyboard, screen reader or gamepad. */
 export class Menu {
   private root: HTMLElement;
   private leaving = 0;
   onOpenChange: (open: boolean) => void = () => {};
-  /** What Escape does in this menu. */
   back: (() => void) | null = null;
   constructor(root: HTMLElement) { this.root = root; }
   get open() { return !this.root.hidden; }
@@ -32,7 +35,6 @@ export class Menu {
     this.leaving = 0;
     this.back = back;
     if (this.open && !this.root.inert && this.root.className !== kind) this.ghost(kind === 'title');
-    // Going from one sign to another must not bring the dark in again.
     this.root.className = `${kind}${kind === 'sign' && this.open && this.root.classList.contains('sign') ? ' still' : ''}`;
     this.root.inert = false;
     this.root.replaceChildren(box);
@@ -41,9 +43,8 @@ export class Menu {
     this.onOpenChange(true);
     (box.querySelector<HTMLElement>('button.main') ?? box.querySelector('button'))?.focus({ preventScroll: true });
   }
-  /** Leaves a picture of the old menu behind for a moment, so that nothing disappears at once. */
   private ghost(above: boolean): void {
-    if (this.root.classList.contains('sign') && !above) return; // From sign to sign, the board stays.
+    if (this.root.classList.contains('sign') && !above) return;
     const old = this.root.cloneNode(true) as HTMLElement;
     old.removeAttribute('id');
     old.classList.add('ghost');
@@ -67,11 +68,9 @@ export class Menu {
     return row;
   }
 
-  /** The first screen. `again` leaves out the big entrance. */
   title(name: string[], tagline: string, by: string, choices: Choice[], again = false): void {
     const box = make('div', again ? 'again' : ''), h = make('h1');
     h.setAttribute('aria-label', name.join(' '));
-    // Every letter can move by itself. Words stay together, and each line is spread from its own middle.
     let i = 0;
     name.forEach((text, n) => {
       if (n) h.append(make('br'));
@@ -99,9 +98,8 @@ export class Menu {
     this.put('title', box);
   }
 
-  /** A painted sign that drops in on its ropes. */
-  sign({ heading, text = [], note, choices, settings, back }: Sign): void {
-    const box = make('div', 'board');
+  sign({ kind, heading, text = [], note, choices, settings, back }: Sign): void {
+    const box = make('div', `board ${kind ?? ''}`.trim());
     box.append(make('h2', '', heading), ...text.map((t) => make('p', '', t)));
     if (settings) { const s = make('div', 'settings'); s.append(...settingsRows(settings.value, settings.change)); box.append(s); }
     if (note) box.append(make('p', 'note', note));
@@ -109,7 +107,57 @@ export class Menu {
     this.put('sign', box, back);
   }
 
-  /** What dementia is, how to visit somebody, and where to find help. It stays until the player is done. */
+  // Everything so far, oldest first, open at the end.
+  history(told: Told[], foot: string, back: () => void): void {
+    const box = make('div', 'board history'), log = make('div', 'log'), note = make('p', 'note', foot);
+    log.tabIndex = 0;
+    log.setAttribute('role', 'log');
+    log.setAttribute('aria-label', 'History');
+    if (!told.length) log.append(make('p', '', 'Nothing yet.'));
+    for (const e of told) {
+      if (e.kind === 'chapter') { const h = make('h3'); h.append(make('small', '', e.small), ' ', e.text); log.append(h); continue; }
+      if (e.kind === 'scrap') { log.append(make('p', 'scrap', e.text)); continue; }
+      const p = make('p');
+      if (e.who) p.append(make('b', '', e.who));
+      p.append(e.harm ? this.lost(e.text, e.harm, () => { note.textContent = 'You just have to give it a minute.'; }) : e.text);
+      log.append(p);
+    }
+    box.append(make('h2', '', 'History'), log, note, this.row([{ label: 'Back', main: true, run: back }]));
+    this.put('sign', box, back);
+    log.scrollTop = log.scrollHeight;
+  }
+  // rest on it and it comes back
+  private lost(text: string, harm: Harm, found: () => void): HTMLElement {
+    const b = make('button', 'lost'), was = (el: HTMLElement) => { el.ariaHidden = 'true'; return el; };
+    b.type = 'button';
+    if (harm.step === 1) {
+      for (const part of harm.parts) {
+        if (!part.lost) { b.append(part.text); continue; }
+        if (part.lost === 'scribble') { b.append(...crossed(part.text)); continue; }
+        const w = make('span', part.lost);
+        if (part.as) w.append(was(make('span', 'was', part.as)));
+        w.append(make('span', 'is', part.text));
+        b.append(w);
+      }
+    } else if (harm.step === 2 && !harm.note) b.append(...crossed(text));
+    else {
+      const w = make('span', harm.step === 3 ? 'blank' : 'forgot');
+      w.append(make('span', 'is', text));
+      if (harm.step === 2) w.append(was(make('span', 'was', harm.note)));
+      b.append(w);
+    }
+    b.ariaLabel = harm.step === 1 ? harm.parts.map((q) => (q.lost ? q.as ?? '...' : q.text)).join('') : harm.step === 3 ? 'an empty line' : harm.note ?? 'a line that is scribbled out';
+    let timer = 0;
+    const secs = COMES_BACK[harm.step];
+    b.style.setProperty('--slow', `${secs}ms`);
+    const wait = () => { clearTimeout(timer); b.classList.add('near'); timer = window.setTimeout(() => { b.classList.add('back'); b.ariaLabel = text; found(); }, secs); };
+    const lose = () => { clearTimeout(timer); b.classList.remove('near'); };
+    b.onpointerenter = b.onfocus = b.onclick = wait;
+    b.onpointerleave = (e) => { if (e.pointerType === 'mouse') lose(); };
+    b.onblur = lose;
+    return b;
+  }
+
   care(done: () => void): void {
     const box = make('div');
     box.append(make('h2', '', CARE.heading));
@@ -125,24 +173,24 @@ export class Menu {
   }
 
   hide(): void { clearTimeout(this.leaving); this.leaving = 0; this.back = null; this.root.hidden = true; this.root.replaceChildren(); this.onOpenChange(false); }
-  /** Plays the menu's way out. With `then`, it closes and goes on. Without, it waits to be hidden. */
   leave(then?: () => void): void {
     if (this.root.inert) return;
     this.root.inert = true;
     this.root.classList.add('leaving');
     if (then) this.leaving = window.setTimeout(() => { this.hide(); then(); }, LEAVE);
   }
-  /** Where the title's balloon is, as shares of the width and height of the stage. */
+  // as a share of the stage, 0 to 1
   balloon(): { x: number; y: number } {
     const b = this.root.querySelector('.balloon ellipse')?.getBoundingClientRect(), s = this.root.getBoundingClientRect();
-    // On an upright phone the page lies on its side, and the browser measures it that way.
+    // the page is on its side on an upright phone
     if (b && s.width && turned()) return { x: (b.y + b.height / 2 - s.y) / s.height, y: 1 - (b.x + b.width / 2 - s.x) / s.width };
     return b && s.width ? { x: (b.x + b.width / 2 - s.x) / s.width, y: (b.y + b.height / 2 - s.y) / s.height } : { x: 0.5, y: 0.5 };
   }
 
-  /** Gamepad navigation. */
   nav(action: string): void {
     if (this.root.inert) return;
+    const log = this.root.querySelector('.log');
+    if (log && (action === 'up' || action === 'down')) { log.scrollBy({ top: action === 'up' ? -90 : 90 }); return; }
     const items = [...this.root.querySelectorAll<HTMLElement>('button, input, a')];
     const now = document.activeElement as HTMLElement;
     const i = items.indexOf(now);
@@ -155,6 +203,30 @@ export class Menu {
   }
 }
 
+// a few words at a time, so it still fits when the line wraps
+function crossed(text: string): (HTMLElement | string)[] {
+  const words = text.split(' '), out: (HTMLElement | string)[] = [];
+  for (let i = 0; i < words.length; i += 3) {
+    const some = words.slice(i, i + 3).join(' '), w = make('span', 'scribble');
+    w.append(make('span', 'is', some), scribble(some));
+    out.push(...(i ? [' '] : []), w);
+  }
+  return out;
+}
+// Crayon over some words, back and forth. The same words always get the same scribble.
+function scribble(text: string): SVGSVGElement {
+  let seed = [...text].reduce((n, c) => (n * 31 + c.charCodeAt(0)) % 2147483647, 7);
+  const random = () => (seed = (seed * 16807) % 2147483647) / 2147483647, svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg'), turns = Math.min(46, 6 + Math.round(text.length * 0.55));
+  svg.setAttribute('viewBox', '0 0 100 100'); svg.setAttribute('preserveAspectRatio', 'none'); svg.ariaHidden = 'true';
+  for (let pass = 0; pass < 2; pass++) {
+    let d = `M${-1 + random() * 2} ${50 + random() * 20}`;
+    for (let i = 1; i <= turns; i++) { const x = (i / turns) * 101 + (random() - 0.5) * 5, y = i % 2 ? random() * 24 - 4 : 80 + random() * 24; d += `Q${(x - 60 / turns + (random() - 0.5) * 4).toFixed(1)} ${(50 + (random() - 0.5) * 50).toFixed(1)} ${x.toFixed(1)} ${y.toFixed(1)}`; }
+    const path = document.createElementNS('http://www.w3.org/2000/svg', 'path');
+    path.setAttribute('d', d); path.setAttribute('pathLength', '1'); path.setAttribute('vector-effect', 'non-scaling-stroke');
+    svg.append(path);
+  }
+  return svg;
+}
 const list = (items: string[]) => { const ul = make('ul'); for (const t of items) ul.append(make('li', '', t)); return ul; };
 function settingsRows(s: Settings, change: () => void): HTMLElement[] {
   const row = (name: string, input: HTMLInputElement) => { const l = make('label'); l.append(name, input); return l; };
@@ -171,7 +243,7 @@ function settingsRows(s: Settings, change: () => void): HTMLElement[] {
     i.oninput = () => { s[key] = i.valueAsNumber; fill(); change(); };
     return row(name, i);
   };
-  // Not saved: a browser only fills the screen after a press.
+  // not saved, the browser only allows it after a press
   const full = make('input');
   full.type = 'checkbox'; full.id = 'full'; full.checked = isFull();
   full.onchange = () => void fill(full.checked).then(() => { full.checked = isFull(); });

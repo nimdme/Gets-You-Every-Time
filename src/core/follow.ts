@@ -3,31 +3,27 @@ import { PLAYER } from './sim.ts';
 import { TILE } from './room.ts';
 
 export const BESIDE = 44;
-/** How far from an edge the companion stops, and the biggest step that needs no hop. */
+// how close to an edge they stop, and the biggest step they take without hopping
 const EDGE = 11, STEP = 14;
 const WALK = 270;
 
-/** Somewhere to stand: a run of ground (`id` is null) or a block. */
+// somewhere to stand. No id means plain ground
 interface Span { id: string | null; l: number; r: number; y: number }
 interface Hop { x: number; y: number; id: string | null; to: { x: number; y: number }; offset: number; t: number; secs: number; high: number; saving?: boolean }
 
 const clamp = (v: number, a: number, b: number) => (a > b ? (a + b) / 2 : Math.max(a, Math.min(b, v)));
 
-/**
- * Where the companion is. They always stand on something, or are in the middle of a short hop
- * from one foothold to the next. They never copy the player's path through the air.
- */
+// They're always standing on something or halfway through a short hop. Don't make them copy the player's jumps.
 export class Follower {
   x = 0;
   y = 0;
-  /** 1 or -1, the way they are looking. */
   face = 1;
   walking = false;
   hop: Hop | null = null;
   private speed = 0;
   private on: string | null = null;
   private block = { x: 0, y: 0 };
-  /** Seconds the player has been standing somewhere the companion is not. */
+  // how long the player has been standing somewhere else, in seconds
   private apart = 0;
   private ground: Span[] = [];
   private room: unknown = null;
@@ -40,7 +36,6 @@ export class Follower {
     this.ride(spans);
     if (this.hop && (!rescue || this.hop.saving)) this.fly(spans, secs);
     else if (rescue) {
-      // Stand firm a step back from the edge, on the side away from the drop.
       const tx = rescue.tx + PLAYER.w / 2, side = Math.sign(rescue.x - rescue.tx) || 1, home = this.under(spans, tx, rescue.ty + PLAYER.h);
       if (home) {
         const [l, r] = this.reach(spans, home), at = clamp(tx - side * BESIDE, l + EDGE, r - EDGE), mine = this.under(spans, this.x, this.y);
@@ -60,7 +55,6 @@ export class Follower {
         const [l, r] = this.reach(spans, mine), away = this.x - px, side = Math.sign(away) || -1;
         const together = goal && this.reach(spans, goal)[0] === l;
         this.apart = goal && !together ? this.apart + secs : 0;
-        // Close enough is close enough. Only step aside if he is right on top of them.
         const near = Math.abs(away) <= BESIDE + 6, crowded = together && Math.abs(away) < 34 && Math.abs(p.vx) < 5;
         const at = crowded ? px + side * BESIDE : near && !(goal && !together) ? this.x : px + side * BESIDE;
         const stand = clamp(at, l + EDGE, r - EDGE), arrived = Math.abs(stand - this.x) < 8;
@@ -97,7 +91,6 @@ export class Follower {
     this.hop = null;
     this.hold(spans);
   }
-  /** Moves with whatever they are standing on. */
   private ride(spans: Span[]): void {
     if (this.hop) return;
     const b = this.on === null ? null : spans.find((s) => s.id === this.on);
@@ -119,7 +112,6 @@ export class Follower {
     for (const s of spans) if (x >= s.l - PLAYER.w / 2 && x <= s.r + PLAYER.w / 2 && Math.abs(s.y - y) <= STEP && (!best || Math.abs(s.y - y) < Math.abs(best.y - y) || (x >= s.l && x <= s.r && (x < best.l || x > best.r)))) best = s;
     return best;
   }
-  /** Everything that can be walked to from here without a hop. */
   private reach(spans: Span[], from: Span): [number, number] {
     let { l, r } = from, y0 = from.y, y1 = from.y;
     for (let more = true; more;) {

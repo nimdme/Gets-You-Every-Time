@@ -1,15 +1,12 @@
-/**
- * Shown after the credits, for the player: somebody who may never have met it, or may know somebody like Tomas. Every fact here has a source. Check them again before each release.
- * Checked in December 2026.
- */
+// Don't add anything here without a source. Last checked December 2026.
 export const CARE = {
   heading: 'About dementia',
   parts: [
     { title: 'What Tomas has', text: [
-      // WHO fact sheet: 57 million people in 2021; memory, thinking and daily activities; gets worse over time.
+      // WHO fact sheet on dementia
       'Dementia is caused by diseases and injuries of the brain. It affects memory, thinking and everyday life, and it gets worse over time. In 2021, 57 million people were living with it. Many of them have a Wren.',
     ] },
-    // From the Alzheimer's Society's pages on communicating and on understanding a person with dementia.
+    // from the Alzheimer's Society pages on communicating with and understanding someone with dementia
     { title: 'If you know somebody like Tomas', text: [
       'Go and see them. How they feel matters more than what they remember.',
       'Say "I remember when..." instead of "Do you remember?"',

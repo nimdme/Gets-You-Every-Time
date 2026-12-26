@@ -35,7 +35,7 @@ It is more than a jumping game. It is a story, so take your time and read what y
 
 ## What to expect
 
-- 🎪 **25 rooms in five chapters.** Ride tin ducks, climb a big wheel, and look for the truth in the water.
+- 🎪 **29 rooms in five chapters.** Ride tin ducks, climb a big wheel, and look for the truth in the water.
 - 🧥 **A coat that flies.** Hold jump and it opens like a kite.
 - 🏮 **Falling helps.** Every fall leaves a lantern behind, and it lifts you on your next try.
 - 🎵 **One tune, five ways.** The waltz changes with every chapter.
@@ -100,12 +100,16 @@ pnpm dev
 
 ## Credits
 
-The credits play "Home Was You" by Scott Buckley, released under CC-BY 4.0. www.scottbuckley.com.au
-It was shortened for this game: 0:02 to 1:20, then 2:56 to the end. The game generates all other sound.
+The music of the still water, the last scene and the credits is the game's own tune, arranged in `scripts/compose.ts` and played with recordings from [VSCO 2 Community Edition](https://github.com/sgossner/VSCO-2-CE) by Versilian Studios (CC0). The fireworks are made from [25 CC0 bang / firework SFX](https://opengameart.org/node/92774) by rubberduck and [a rocket](https://freesound.org/people/Kinoton/sounds/347163/) by Kinoton (both CC0). The game generates all other sound.
+
+Two files are kept but not played at present:
+
+`src/audio/home-was-you.mp3` is "Home Was You" by Scott Buckley, released under CC-BY 4.0. www.scottbuckley.com.au
+It was shortened for this game: 0:02 to 1:20, then 2:56 to the end.
 Song page: https://www.scottbuckley.com.au/library/home-was-you/
 Licence: https://creativecommons.org/licenses/by/4.0/
 
-`src/audio/bittersweet.mp3` is "Bittersweet" by Kevin MacLeod (incompetech.com), licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/. The game does not play it at present.
+`src/audio/bittersweet.mp3` is "Bittersweet" by Kevin MacLeod (incompetech.com), licensed under CC BY 4.0: https://creativecommons.org/licenses/by/4.0/
 
 <br>
 

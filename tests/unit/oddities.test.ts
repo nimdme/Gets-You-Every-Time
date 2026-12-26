@@ -19,14 +19,13 @@ it('stands things on honest ground, clear of everything the player needs', () =>
       const where = `${id} ${x},${y}`;
       expect(room.solid[y + 1]![x], where).toBe(true);
       expect(room.solid[y]![x], where).toBeFalsy();
-      const near = [room.start, room.balloon, ...(def.benches ?? []), ...(def.pictures ?? []), ...(def.signs ?? [])].filter((o) => Math.abs(o.x - x) < 2 && Math.abs(o.y - y) < 3);
+      const near = [room.start, room.balloon, ...(def.benches ?? []), ...(def.pictures ?? []), ...(def.signs ?? []), ...(def.scenery ?? [])].filter((o) => Math.abs(o.x - x) < 2 && Math.abs(o.y - y) < 3);
       expect(near, where).toEqual([]);
     }
   }
 });
 it('brings every stray thing home in the ending', () => {
   const strays = new Set(Object.values(ODDITIES).flatMap((o) => [...Object.values(o.bulbs ?? {}), ...Object.values(o.cabins ?? {}), ...(o.things ?? []).flatMap(([, , ...items]) => items)]));
-  // These three are painted into the room itself.
   for (const item of strays) if (!['clock', 'cup', 'chair'].includes(item)) expect(HOME, item).toHaveProperty(item);
 });
 it('shows the watch before it is said to be missing', () => {

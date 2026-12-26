@@ -9,7 +9,6 @@ import { expand, type Replay } from '../solver.ts';
 
 const seeded = (seed: number) => () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647; };
 const replays = saved as unknown as Record<string, { attempt: number; replay: Replay }>;
-/** Somebody who runs, stops, turns and jumps without looking. */
 function clumsy(seed: number, ticks: number): Input[] {
   const random = seeded(seed), out: Input[] = [];
   while (out.length < ticks) {
@@ -46,7 +45,6 @@ it.each(together.map((r) => [r.id, r] as const))('in %s the companion always has
         expect(inside, `${where} is pulled through the ground`).toBe(false);
         if (rescue.t === HANG) { expect(wren.hop, `${where} pulls in mid-air`).toBeNull(); expect(Math.abs(wren.x - rescue.tx - 9), where).toBeLessThan(70); }
       }
-      // Once he has stopped, they are beside him and still.
       calm = p.still > 0 && !blocks.some((b) => b.id === p.on && sim.def.orbits) ? calm + 1 : 0;
       if (calm === 120) expect(Math.hypot(wren.x - p.x - 9, wren.y - p.y - PLAYER.h), `${where} was left behind`).toBeLessThan(110);
       if (calm > 120 && wren.face !== face) turns++;

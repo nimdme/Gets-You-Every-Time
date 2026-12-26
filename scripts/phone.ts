@@ -1,4 +1,5 @@
-// Photographs the game on phones and a tablet, upright and on their side: node scripts/phone.ts <folder> [base-url]
+// Screenshots on a few phones and a tablet, both ways up.
+// node scripts/phone.ts <folder> [base-url]
 import { chromium } from '@playwright/test';
 import { mkdirSync } from 'node:fs';
 const [out, url = 'http://localhost:5173'] = process.argv.slice(2);
@@ -13,7 +14,7 @@ const run = async () => {
     page.on('pageerror', (e) => console.log(name, e.message));
     await page.addInitScript(() => {
       Object.defineProperty(document, 'fullscreenEnabled', { value: true });
-      localStorage.setItem('visiting-hours', JSON.stringify({ version: 1, room: 2, attempt: 1, finished: true }));
+      localStorage.setItem('visiting-hours', JSON.stringify({ version: 3, room: 2, attempt: 1, finished: true }));
     });
     await page.goto(url);
     await page.locator('#menu button').first().waitFor();

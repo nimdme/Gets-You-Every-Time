@@ -1,14 +1,16 @@
-export interface Cue { at: number; run: () => void }
+export interface Cue { at: number; run: (() => void) & { line?: string } }
 
-/** A timed scene. `each` runs every frame, cues run once, and it can be skipped. */
+// each runs every frame, cues only once
 export class Film {
   time = 0;
-  /** Cannot be passed by pressing jump. The pause menu can still skip it. */
+  // can't be skipped, except from the pause menu
   locked = false;
-  /** The player walks in this one, so a phone keeps its buttons. In all others they are put away. */
+  // leaves the touch buttons on, for scenes where you walk
   steps = false;
-  /** The scene waits here, still moving, until this is taken away. */
+  // time stops here until this is null again, but things keep moving
   hold: number | null = null;
+  // gets the lines that nobody heard, because the film was skipped
+  static onMissed: (line: string) => void = () => {};
   private cues: Cue[];
   private each: (t: number, secs: number) => void;
   private length: number;
@@ -27,9 +29,14 @@ export class Film {
     if (this.time >= this.length) { this.skip(); return; }
     this.each(this.time, secs);
   }
-  skip(): void { if (!this.over) { this.over = true; this.finish(); } }
+  skip(): void {
+    if (this.over) return;
+    this.over = true;
+    for (const { run } of this.cues) if (run.line) Film.onMissed(run.line);
+    this.finish();
+  }
 }
-/** 0 before `from`, 1 after `to`, smooth between. */
+// eases from 0 to 1
 export const ramp = (t: number, from: number, to: number) => {
   const k = Math.max(0, Math.min(1, (t - from) / (to - from)));
   return k * k * (3 - 2 * k);
