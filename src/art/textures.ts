@@ -20,7 +20,7 @@ export function seeded(seed: number) {
 }
 
 // angles in radians, lengths in px
-interface Pose { legs?: [number, number]; lift?: [number, number]; lean?: number; arm?: number; flare?: number; sink?: number; hand?: 'back' | 'up' | 'belly' | 'eye'; sit?: boolean; /* head tilt, negative is back */ nod?: number; /* shoulders */ shrug?: number }
+interface Pose { legs?: [number, number]; lift?: [number, number]; lean?: number; arm?: number; flare?: number; sink?: number; hand?: 'back' | 'up' | 'belly' | 'eye' | 'out'; /* how high each hand is, if they are out */ reach?: [number, number]; sit?: boolean; /* head tilt, negative is back */ nod?: number; /* shoulders */ shrug?: number }
 export const RUN_FRAMES = 12;
 const POSES: Record<string, Pose> = {
   look: { lean: 2.5, nod: 0.5 },
@@ -31,6 +31,10 @@ const POSES: Record<string, Pose> = {
   wipe: { lean: 1.5, nod: 0.16, hand: 'eye' },
   idle: {}, rest: { lean: 3, sink: 1.5, hand: 'back' }, sit: { sit: true, lean: 1, sink: 9 },
   jump: { legs: [-5, 4], lift: [2, 7], lean: 2, arm: 0.9, flare: -2 }, fall: { legs: [-4, 5], lift: [4, 2], arm: 1.9, flare: 4 },
+  // a long fall: his arms go round
+  flail0: { legs: [-7, 4], lift: [3, 6], lean: -1, hand: 'out', reach: [-9, 6], flare: 6 }, flail1: { legs: [-3, 7], lift: [6, 2], lean: 2, hand: 'out', reach: [6, -9], flare: 4 },
+  // at an edge, his arms out
+  teeter0: { legs: [-3, 3], lean: 4, nod: 0.1, hand: 'out', reach: [-7, 3], flare: 2 }, teeter1: { legs: [-3, 3], lean: -2.5, nod: -0.12, hand: 'out', reach: [3, -7], flare: 1 },
   crouch: { legs: [-4, 4], lean: 3, sink: 6, flare: 5, arm: 0.6 }, skid: { legs: [5, 9], lean: -4, arm: 1.2, flare: 1 },
   glide0: { legs: [-4, -1], lift: [5, 3], arm: 2, flare: 15 }, glide1: { legs: [-3, 1], lift: [3, 5], arm: 2.1, flare: 13 },
   hang: { legs: [-3, 0], lift: [1, 3], hand: 'up', flare: 2 },
@@ -476,15 +480,15 @@ export const CALENDAR = { w: 50, h: 56 };
 export const WINDOW = { x: 292, y: 72, w: 370, h: 262 };
 function people(add: Add) {
   const WREN = '#6d2433', TOMAS = '#2b1c39', INK = '#1f1429', RIM = 'rgba(255,226,170,.8)';
-  const grown = (c: CanvasRenderingContext2D, phase: number | null, coat: string, cap: boolean, reach = false) => {
-    const x = 34, lean = cap ? 3 : reach ? 5 : 1.5, bob = phase === null ? 0 : Math.abs(Math.sin(phase)) * 1.6;
+  const grown = (c: CanvasRenderingContext2D, phase: number | null, coat: string, cap: boolean, reach = false, over = false) => {
+    const x = 34, lean = cap ? 3 : over ? 11 : reach ? 5 : 1.5, bob = phase === null ? 0 : Math.abs(Math.sin(phase)) * 1.6;
     c.strokeStyle = INK; c.lineWidth = 6;
     for (const k of [0, Math.PI]) {
       const swing = phase === null ? (k ? -4 : 4) : Math.sin(phase + k) * 12, lift = phase === null ? 0 : Math.max(0, Math.cos(phase + k)) * 5;
       c.beginPath(); c.moveTo(x, 74 - bob); c.quadraticCurveTo(x + swing * 0.4 + 2, 90, x + swing, TALL.foot - 2 - lift); c.lineTo(x + swing + 5, TALL.foot - 2 - lift); c.stroke();
     }
     const shape = (path: () => void, fill: string) => { c.beginPath(); path(); c.strokeStyle = RIM; c.lineWidth = 2.4; c.stroke(); c.fillStyle = fill; c.fill(); };
-    const top = 36 - bob;
+    const top = (over ? 41 : 36) - bob;
     shape(() => {
       c.moveTo(x - 7 + lean, top); c.lineTo(x + 8 + lean, top); c.quadraticCurveTo(x + 12, top + 18, x + 12, 84 - bob); c.lineTo(x - 12, 84 - bob); c.quadraticCurveTo(x - 12, top + 16, x - 7 + lean, top);
     }, coat);
@@ -500,6 +504,8 @@ function people(add: Add) {
     add(`${name}.idle`, TALL.w, TALL.h, (c) => grown(c, null, coat, cap));
     for (let i = 0; i < WALK_FRAMES; i++) add(`${name}.walk${i}`, TALL.w, TALL.h, (c) => grown(c, (i / WALK_FRAMES) * Math.PI * 2, coat, cap));
   }
+  // looking down after him
+  add('tall.lean', TALL.w, TALL.h, (c) => grown(c, null, WREN, false, false, true));
   add('tall.reach', TALL.w, TALL.h, (c) => grown(c, null, WREN, false, true));
   add('kid', 60, 130, (c, _w, h) => {
     c.strokeStyle = INK; c.lineWidth = 4; for (const x of [26, 33]) { c.beginPath(); c.moveTo(x, h - 16); c.lineTo(x, h - 4); c.stroke(); }
@@ -916,10 +922,11 @@ function scenery(add: Add, at: (n: string) => string, p: Palette) {
   });
   add('bench', 70, 70, (c) => {
     c.strokeStyle = p.ground; c.fillStyle = p.ground; c.lineWidth = 4;
-    c.beginPath(); c.moveTo(12, 70); c.lineTo(12, 44); c.moveTo(46, 70); c.lineTo(46, 44); c.moveTo(62, 70); c.lineTo(62, 14); c.stroke();
+    c.beginPath(); c.moveTo(12, 70); c.lineTo(12, 44); c.moveTo(46, 70); c.lineTo(46, 44); c.moveTo(62, 70); c.lineTo(62, 12); c.stroke();
     c.fillRect(6, 54, 46, 5); c.fillRect(6, 42, 46, 4);
-    c.beginPath(); c.moveTo(54, 14); c.lineTo(70, 14); c.lineTo(66, 3); c.lineTo(58, 3); c.fill();
   });
+  // its shade sits loose on the post
+  add('bench.lamp', 20, 14, (c) => { c.fillStyle = p.ground; c.beginPath(); c.moveTo(2, 12); c.lineTo(18, 12); c.lineTo(14, 1); c.lineTo(6, 1); c.fill(); });
   add('lantern', 34, 44, (c) => {
     c.strokeStyle = p.trimA; c.lineWidth = 1.5; c.beginPath(); c.arc(17, 7, 5, Math.PI, 0); c.stroke();
     c.fillStyle = '#ffcf7a'; c.beginPath(); c.roundRect(6, 9, 22, 27, 9); c.fill();
@@ -971,6 +978,7 @@ function figure(c: CanvasRenderingContext2D, pose: Pose, p: Palette, inside = fa
   c.strokeStyle = inside ? '#b8976c' : p.ink; c.lineWidth = 6; c.beginPath(); c.moveTo(x + lean, neck + 4);
   if (hand === 'back') c.quadraticCurveTo(x - 9, neck + 8, x - 7, neck + 14);
   else if (hand === 'up') c.lineTo(x + 5, neck - 17);
+  else if (hand === 'out') { const [a, b] = pose.reach!; c.moveTo(x - 15 + lean, neck + 4 + a); c.quadraticCurveTo(x + lean, neck + 6, x + 16 + lean, neck + 4 + b); }
   else if (hand === 'belly') { c.quadraticCurveTo(x - 7, neck + 13, x + 5, foot - PLAYER_ART.neck + 17); }
   else if (hand === 'eye') { c.lineTo(x + 11, neck + 6); c.lineTo(x + 9 + lean, neck - 5); }
   else if (flare > 9) { c.moveTo(x - 17, neck - 1); c.quadraticCurveTo(x + lean, neck + 7, x + 20, neck - 2); }

@@ -18,6 +18,10 @@ import { Flight } from './Flight.ts';
 import { Film, ramp } from './Film.ts';
 import { Hero, type HeroLook } from './Hero.ts';
 import { Ride } from './Rides.ts';
+import { Spring } from './Spring.ts';
+import { Sway, type Passer } from './Sway.ts';
+import { groundOf, looksLikeEdge, snowAt, type Ground } from '../core/ground.ts';
+import type { Sound, Where } from '../audio/audio.ts';
 import { Water } from './Water.ts';
 import { Tunnel } from './Tunnel.ts';
 import { build } from '../core/room.ts';
@@ -98,13 +102,26 @@ export class RoomScene extends Phaser.Scene {
   view = { x: 480, y: 270, zoom: 1 };
   world: Phaser.GameObjects.GameObject[] = [];
   private blockViews: Phaser.GameObjects.Container[] = [];
-  // hit: 1 when he lands on it, then back to 0
   // the words that give way. lit: 0 to 1, how much one of them has his attention
   private shouted: Record<string, { chars: { o: Phaser.GameObjects.Text; x: number }[]; wait: number; lit: number }> = {};
-  private drums: { img: Phaser.GameObjects.Image; shown: string; hit: number }[] = [];
+  private drums: { img: Phaser.GameObjects.Image; shown: string; dip: Spring }[] = [];
+  // signs and the lamps beside the benches. turn: how it hangs when nothing touches it
+  private danglers: { o: Phaser.GameObjects.Text | Phaser.GameObjects.Image; x: number; y: number; turn: number; loose: number; sway: Sway; glow?: Phaser.GameObjects.Image }[] = [];
+  private lanternSways: Sway[] = [];
+  private balloonSway = new Spring(34, 2.8);
+  private balloonWas = 0;
+  private passer: Passer = { x: 0, y: 0, vx: 0, vy: 0 };
+  // floors a trap is moving, and the ones that have just stopped
+  private moving = new Map<string, { x: number; y: number }>();
+  private settling = new Map<string, { x: Spring; y: Spring }>();
+  private gloves = new Map<string, Spring>();
+  private airborne = 0;
+  private wasOpen = false;
+  private wasSkidding = false;
+  private stepped = 0;
   private lanternViews: Phaser.GameObjects.Container[] = [];
   benchGlows: Phaser.GameObjects.Image[] = [];
-  private pictures: { img: Phaser.GameObjects.Image; x: number; y: number; near: number }[] = [];
+  private pictures: { img: Phaser.GameObjects.Image; x: number; y: number; near: number; sway: Sway }[] = [];
   field!: Phaser.GameObjects.Image;
   paperGlow!: Phaser.GameObjects.Image;
   private decoyViews: Phaser.GameObjects.Image[] = [];
@@ -190,7 +207,7 @@ export class RoomScene extends Phaser.Scene {
     this.fx = new Effects(this);
     this.pal = new Companion(this);
     this.weather = new Weather(this);
-    this.hazards = new Hazards(this, this.fx, { thud: (x, y) => { if (Math.abs(x - this.view.x) < 700) { this.quake(130, 0.005); this.host.audio.play('land'); } if (Math.abs(x - this.view.x) < 300) this.host.buzz('crumble'); void y; }, tick: (x, odd) => { if (Math.abs(x - this.view.x) < 760) this.host.audio.play(odd ? 'tick' : 'tock'); } });
+    this.hazards = new Hazards(this, this.fx, { thud: (x, y) => { if (Math.abs(x - this.view.x) < 700) { this.quake(130, 0.005); this.hear('land', x); } if (Math.abs(x - this.view.x) < 300) this.host.buzz('crumble'); void y; }, tick: (x, odd) => { if (Math.abs(x - this.view.x) < 760) this.hear(odd ? 'tick' : 'tock', x); } });
     this.hero = new Hero(this);
     this.paper = this.add.tileSprite(0, 0, 1000, 580, 'paper').setOrigin(0).setDepth(40);
     this.glow = this.add.image(0, 0, 'glow').setDepth(0).setScale(1.5 / RES);
@@ -219,6 +236,11 @@ export class RoomScene extends Phaser.Scene {
     this.flight = null;
     if (this.blown && this.blown !== def.id) this.blown = '';
     this.rides.clear();
+    this.danglers = [];
+    for (const m of [this.moving, this.settling, this.gloves]) m.clear();
+    this.balloonSway.rest();
+    this.airborne = 0;
+    this.wasOpen = this.wasSkidding = this.pal.leaning = false;
     this.on = this.palOn = null;
     this.carriedBy = { x: 0, y: 0, turn: 0 };
     this.pal.ride = { x: 0, y: 0 };
@@ -294,7 +316,7 @@ export class RoomScene extends Phaser.Scene {
         // ground without snow on it would give a trick floor away
         if (def.snow && !drum && !def.unseen?.includes(b.id)) for (let x = shape.x; x < shape.x + shape.w; x++) view.add(this.add.image((x - shape.x) * TILE, -5, 'cap').setOrigin(0).setScale(1 / RES));
         if (def.snowfall && wide) for (let x = shape.x; x < shape.x + shape.w; x++) if (this.settled(x) > 0) view.add(this.add.image((x - shape.x) * TILE, 0, 'cap').setOrigin(0, 5 / 14).setScale(1 / RES, this.settled(x) / RES));
-      } else view.add(this.add.image(b.w / 2, 0, 'glove').setOrigin(0.5, 0).setScale(1 / RES).setFlipX(!!def.props?.find((p) => p.id === b.id)?.flip));
+      } else { this.gloves.set(b.id, new Spring(260, 9)); view.add(this.add.image(b.w / 2, 0, 'glove').setOrigin(0.5, 0).setScale(1 / RES).setFlipX(!!def.props?.find((p) => p.id === b.id)?.flip)); }
       if (def.blinks?.some((f) => f.block === b.id)) for (const bx of [4, b.w / 2, b.w - 4]) view.add(this.add.image(bx, b.h + 5, `${ch}.bulb`).setScale(1 / RES));
       return view;
     };
@@ -303,7 +325,7 @@ export class RoomScene extends Phaser.Scene {
       const n = sim.state.blocks.findIndex((b) => b.id === d.block), b = sim.state.blocks[n]!, img = this.add.image(b.w / 2, TILE, `drum.${d.skin}`).setOrigin(0.5, 1).setScale(1 / RES), { label } = def.drums![i]!;
       this.blockViews[n]!.add(img);
       if (label) this.blockViews[n]!.add(this.add.text(b.w / 2, 19, label, { fontFamily: 'Gochi Hand, cursive', fontSize: '21px', color: '#8a2f3c', backgroundColor: '#fff3dc', padding: { x: 6, y: 0 }, resolution: RES }).setOrigin(0.5).setAngle(-3));
-      return { img, shown: d.skin, hit: 0 };
+      return { img, shown: d.skin, dip: new Spring(520, 10) };
     });
     this.hero.inside = sim.state.player.inside;
     this.known = sim.state.blocks.map(() => 0);
@@ -333,9 +355,11 @@ export class RoomScene extends Phaser.Scene {
       let foot = Math.ceil(s.y);
       while (foot < rows && !filled(Math.floor(s.x), foot)) foot++;
       keep(this.add.rectangle(s.x * TILE, s.y * TILE, 5, (foot - s.y) * TILE, 0x33213d).setOrigin(0.5, 0).setDepth(-1));
-      this.signs.set(s.id, keep(this.add.text(s.x * TILE, s.y * TILE, s.text, {
+      const turn = s.id === 'low' ? 2 : -2, board = keep(this.add.text(s.x * TILE, s.y * TILE, s.text, {
         fontFamily: 'Rye, Georgia, serif', fontSize: '15px', color: '#33213d', backgroundColor: '#fbe6c2', padding: { x: 8, y: 5 }, resolution: RES,
-      }).setOrigin(0.5).setDepth(0).setAngle(s.id === 'low' ? 2 : -2)));
+      }).setOrigin(0.5).setDepth(0).setAngle(turn));
+      this.signs.set(s.id, board);
+      this.danglers.push({ o: board, x: s.x * TILE, y: s.y * TILE + 30, turn: (turn * Math.PI) / 180, loose: 0.35, sway: new Sway(90, 70, 4) });
     }
     this.pictures = (def.pictures ?? []).map(({ id, x, y }) => {
       const px = (x + 0.5) * TILE, py = (y + 1) * TILE;
@@ -345,7 +369,7 @@ export class RoomScene extends Phaser.Scene {
         this.torn = new TornPage(this, keep);
         this.torn.onRip = () => { this.blown = def.id; this.host.audio.play('paper'); this.host.audio.play('wind'); if (!this.calm) this.fx.spark(px + 20, py - 90, 5); };
       }
-      return { img, x: px, y: py, near: 0 };
+      return { img, x: px, y: py, near: 0, sway: new Sway(95, 40, 3) };
     });
     for (const [x, y, ...items] of odd?.things ?? []) keep(this.add.image((x + 0.5) * TILE, (y + 1) * TILE + 1, `${here}.odd.${items[attempt % items.length]}`).setOrigin(0.5, 0.98).setScale(1 / RES).setDepth(-0.5));
     for (const s of def.scenery ?? []) keep(this.add.image((s.x + 0.5) * TILE, (s.y + 1) * TILE + 1, `${here}.shut.${s.id}`).setOrigin(0.5, 1).setScale(1 / RES).setDepth(-1).setFlipX(!!s.flip));
@@ -359,7 +383,9 @@ export class RoomScene extends Phaser.Scene {
     this.benchGlows = (def.benches ?? []).map((b, i) => {
       const x = (b.x + 0.5) * TILE, y = (b.y + 1) * TILE;
       keep(this.add.image(x, y + 1, 'bench').setOrigin(0.42, 1).setScale(1 / RES).setDepth(0));
-      return keep(this.add.image(x + 33, y - 58, 'glow').setScale(0.9 / RES).setDepth(3).setAlpha(i <= bench ? 1 : 0));
+      const lamp = keep(this.add.image(x + 32.6, y - 57, 'bench.lamp').setOrigin(0.5, 12 / 14).setScale(1 / RES).setDepth(0)), glow = keep(this.add.image(x + 33, y - 58, 'glow').setScale(0.9 / RES).setDepth(3).setAlpha(i <= bench ? 1 : 0));
+      this.danglers.push({ o: lamp, x: x + 33, y: y - 34, turn: 0, loose: 0.8, sway: new Sway(80, 90, 4), glow });
+      return glow;
     });
     for (const o of (def.orbits ?? []).filter((q, i, all) => all.findIndex((z) => z.x === q.x && z.y === q.y) === i)) {
       const g = keep(this.add.graphics().setDepth(-2)), [cx, cy, cr] = [o.x * TILE, o.y * TILE, o.r * TILE], pale = Phaser.Display.Color.HexStringToColor(PALETTES[def.chapter]!.trimA).color;
@@ -372,6 +398,7 @@ export class RoomScene extends Phaser.Scene {
       v.add([this.add.image(0, 0, 'glow').setScale(1.1 / RES), this.add.image(0, 0, 'lantern').setScale(1 / RES)]);
       return v;
     });
+    this.lanternSways = lanterns.map(() => new Sway(75));
     this.hazards.load(sim, keep);
     this.clock = 0;
     this.stillFor = 0;
@@ -430,6 +457,7 @@ export class RoomScene extends Phaser.Scene {
     this.film = null;
     this.hero.setDepth(10);
     this.host.audio.setMood(def.quiet ? 'clock' : 'tune');
+    this.host.audio.around(def);
     if (def.stillWater) this.host.audio.ready('water');
     this.mode = arrive ? 'arrive' : 'play';
     this.wait = ARRIVE;
@@ -457,6 +485,7 @@ export class RoomScene extends Phaser.Scene {
   }
 
   intro(first: boolean, done: () => void): void {
+    this.host.audio.around(null);
     this.load_(ROOMS[0]!, 0);
     this.mode = 'film';
     const open = () => { this.film = intro(this, () => { this.film = null; done(); }); };
@@ -464,8 +493,8 @@ export class RoomScene extends Phaser.Scene {
   }
 
   hill(chapter: number, falls: number, next: number, done: () => void): void { interlude(this, chapter, falls, next, done); }
-  ending(falls: number, done: () => void): void { ending(this, falls, done); }
-  credits(falls: number, done: () => void): void { credits(this, falls, done); }
+  ending(falls: number, done: () => void): void { this.host.audio.around(null); ending(this, falls, done); }
+  credits(falls: number, done: () => void): void { this.host.audio.around(null); credits(this, falls, done); }
   startX(def: RoomDef): number {
     const p = new Sim(def).state.player;
     return p.x + PLAYER.w / 2;
@@ -535,6 +564,7 @@ export class RoomScene extends Phaser.Scene {
         this.remember();
         if (!this.truth && !this.awaited && reachesStillWater(this)) this.awaited = true;
         const input = this.awaited || this.waitingForThem ? NO_INPUT : this.script ? (this.script.shift() ?? NO_INPUT) : held;
+        this.stoodOn = this.sim.state.player.on;
         this.sim.step(input);
         for (const e of this.sim.events) this.react(e);
         this.mount();
@@ -563,8 +593,8 @@ export class RoomScene extends Phaser.Scene {
     this.mode = 'play';
     this.hero.kick(0.5);
     this.crouch = 0.16;
-    this.fx.land(p.x + PLAYER.w / 2, p.y + PLAYER.h, 0.4);
-    this.host.audio.play('land');
+    this.fx.land(p.x + PLAYER.w / 2, p.y + PLAYER.h, 0.4, this.ground());
+    this.host.audio.touch(this.ground(), 0.4);
   }
 
   private leave(secs: number): void {
@@ -710,7 +740,8 @@ export class RoomScene extends Phaser.Scene {
   private react(e: SimEvent): void {
     const { audio, captions, save } = this.host, { player: p, blocks } = this.sim.state;
     const shake = (ms: number, by: number) => { if (save.settings.shake && !this.calm) this.cameras.main.shake(ms, by / 2 / this.sharp); }; // Phaser multiplies the shake by the zoom
-    const x = p.x + PLAYER.w / 2, y = p.y + PLAYER.h;
+    const x = p.x + PLAYER.w / 2, y = p.y + PLAYER.h, centre = (id: string) => { const b = blocks.find((q) => q.id === id)!; return b.x + b.w / 2; };
+    let from = x;
     switch (e.type) {
       case 'wrap':
         this.view.x += e.by; this.prev.x += e.by; this.travel -= e.by;
@@ -730,13 +761,16 @@ export class RoomScene extends Phaser.Scene {
         const power = Phaser.Math.Clamp((e.speed - 250) / (MOVE.maxFall - 250), 0, 1);
         this.hero.kick(0.25 + power * 0.9);
         this.crouch = 0.05 + power * 0.22;
-        this.fx.land(x, y, power);
-        if (power > 0.55) { shake(170, 0.003 + power * 0.006); this.host.buzz('thud'); audio.play('crash'); } else audio.play('land');
+        const ground = this.ground();
+        this.fx.land(x, y, power, ground);
+        audio.touch(ground, Math.max(0.15, power), this.where(x));
+        if (this.pal.shown && power > 0.4 && Math.abs(this.pal.x - x) < 200) this.pal.flinch();
+        if (power > 0.55) { shake(170, 0.003 + power * 0.006); this.host.buzz('thud'); if (ground !== 'snow') audio.play('crash'); }
         return;
       }
-      case 'jump': this.hero.kick(-0.5); this.fx.jump(x, y); break;
-      case 'glide': this.hero.kick(-0.25); break;
-      case 'drum': this.drums[this.sim.state.drums.findIndex((d) => d.block === e.block)]!.hit = 1; if (e.throws) return; this.fx.land(x, y, 0.3); break;
+      case 'jump': this.hero.kick(-0.5); this.fx.jump(x, y, groundOf(this.sim.def, this.stoodOn, x / TILE)); break;
+      case 'glide': this.hero.kick(-0.45); this.fx.coat(x, y - 14); break;
+      case 'drum': this.drums[this.sim.state.drums.findIndex((d) => d.block === e.block)]!.dip.v += 110 + Math.min(620, this.landed_) * 0.22; if (e.throws) return; this.fx.land(x, y, 0.3, 'drum'); break;
       case 'turn': return;
       // it simply is the other way out, until Wren helps him with it
       case 'coat': this.hero.inside = e.inside; if (this.sim.def.chapter < 5) return; this.hero.kick(0.5); if (!this.calm) this.fx.spark(x, y - 24, 5); break;
@@ -762,9 +796,10 @@ export class RoomScene extends Phaser.Scene {
         if (!this.popLine) { this.popLine = true; this.host.tell('ball.wrong', true); }
         break;
       }
-      case 'drop': { const b = blocks.find((q) => q.id === e.block)!; this.fx.crumble(b.x, b.y, b.w); if (!this.calm) for (let q = 15; q < b.w; q += 30) this.fx.chips(b.x + q, b.y + 6, 3); shake(140, 0.004); if (Math.abs(b.x + b.w / 2 - x) < 480) this.host.buzz('crumble'); break; }
-      case 'spring': this.host.buzz('spring'); this.hero.kick(-1); this.fx.land(x, y, 0.5); if (this.sim.def.drums?.some((d) => d.bell && d.block === e.block)) { audio.play('bell'); this.fx.spark(x, y - 262, 16); } break;
-      case 'shove': shake(200, 0.009); this.host.buzz('shove'); this.hero.kick(0.8); this.fx.confetti(x, p.y, 24); this.fx.ring(x, p.y + 10, 0.8, 2.4); break;
+      case 'slide': from = centre(e.block); break;
+      case 'drop': { from = centre(e.block); const b = blocks.find((q) => q.id === e.block)!; this.fx.crumble(b.x, b.y, b.w); if (!this.calm) for (let q = 15; q < b.w; q += 30) this.fx.chips(b.x + q, b.y + 6, 3); shake(140, 0.004); if (Math.abs(b.x + b.w / 2 - x) < 480) this.host.buzz('crumble'); break; }
+      case 'spring': this.host.buzz('spring'); this.hero.kick(-1); this.hero.whip(0, 5); { const d = this.sim.state.drums.findIndex((q) => q.block === e.block); if (d >= 0) this.drums[d]!.dip.v = -300; } this.fx.land(x, y, 0.5, groundOf(this.sim.def, e.block, x / TILE)); if (this.sim.def.drums?.some((d) => d.bell && d.block === e.block)) { audio.play('bell'); this.fx.spark(x, y - 262, 16); } break;
+      case 'shove': { const b = blocks.filter((q) => q.ghost).sort((a, z) => Math.abs(a.x - p.x) - Math.abs(z.x - p.x))[0]; if (b) this.gloves.get(b.id)!.v += 7; this.hero.whip(-Math.sign(p.vx) * 6, 2); } shake(200, 0.009); this.host.buzz('shove'); this.hero.kick(0.8); this.fx.confetti(x, p.y, 24); this.fx.ring(x, p.y + 10, 0.8, 2.4); break;
       case 'done':
         if (this.sim.def.endless) { found(this, () => this.host.advance()); return; }
         if (!ROOMS[this.host.save.room + 1]) { this.host.advance(); return; }
@@ -777,8 +812,13 @@ export class RoomScene extends Phaser.Scene {
       case 'fall': this.host.buzz('fall'); this.mode = 'falling'; this.wait = this.knock?.length ?? RESPAWN; this.stifled = 0; this.host.fell(this.sim.lanternFromFall(), this.sim.state.bench); break;
       default: break;
     }
-    audio.play(e.type);
+    this.hear(e.type, from);
   }
+  // everything is heard from where it is
+  private where(x: number): Where { const off = x - this.view.x; return { pan: Phaser.Math.Clamp(off / 640, -0.8, 0.8), far: Phaser.Math.Clamp((Math.abs(off) - 480) / 520, 0, 1) }; }
+  private hear(name: Sound, x: number): void { this.host.audio.play(name, this.where(x)); }
+  private ground(): Ground { const p = this.sim.state.player; return groundOf(this.sim.def, p.on, (p.x + PLAYER.w / 2) / TILE); }
+  private stoodOn: string | null = null;
 
   private remember(): void {
     const { player, balloon, blocks } = this.sim.state;
@@ -814,17 +854,32 @@ export class RoomScene extends Phaser.Scene {
       const moving = Math.abs(p.vx) > 22;
       if (this.sim.def.quiet && this.stillFor > 3.5) look.face = -1;
       this.crouch = Math.max(0, this.crouch - secs);
+      const rising = p.gliding && !!this.sim.def.winds?.some((w) => x > w.x * TILE && x < (w.x + w.w) * TILE && y > w.y * TILE && y < (w.y + w.h) * TILE), gust = this.sim.gustAt();
+      this.airborne = p.grounded || p.gliding || p.vy < 0 ? 0 : this.airborne + secs;
+      this.hero.wind.x = gust.on ? (this.sim.def.gust?.dir ?? -1) * 480 : 0;
+      this.hero.wind.y = rising ? -760 : 0;
+      if (this.wasOpen && !p.gliding && this.mode === 'play' && !p.grounded) { this.hero.kick(0.3); this.host.audio.play('fold'); }
+      this.wasOpen = p.gliding;
+      const skids = p.grounded && moving && p.vx * p.facing < 0, on = this.ground();
+      if (skids && !this.wasSkidding && Math.abs(p.vx) > 110) { this.fx.skid(x, y, Math.sign(p.vx), on); this.hear('scrape', x); }
+      this.wasSkidding = skids;
       if (!p.grounded) {
-        look.frame = p.gliding ? `glide${Math.floor(time * 7) % 2}` : p.vy < 0 ? 'jump' : 'fall';
+        look.frame = p.gliding ? `glide${Math.floor(time * (rising ? 13 : 7)) % 2}` : p.vy < 0 ? 'jump' : this.airborne > 0.5 && !calm ? `flail${Math.floor(time * 9) % 2}` : 'fall';
         look.tilt = p.lock > 0 ? time * 14 % (Math.PI * 2) : (p.vx / MOVE.speed) * (p.gliding ? 0.24 : 0.1);
       } else if (moving) {
         look.frame = p.vx * p.facing < 0 ? 'skid' : this.hero.runFrame();
         look.tilt = (p.vx / MOVE.speed) * 0.07;
+        if (this.hero.steps !== this.stepped) { this.stepped = this.hero.steps; if (this.mode === 'play') this.host.audio.touch(on, 0, this.where(x)); }
         this.stepDust += Math.abs(p.vx) * secs;
-        if (this.stepDust > 58) { this.stepDust = 0; this.fx.step(x - p.facing * 8, y); if (p.on === null) this.print(x - p.facing * 6, y); }
+        if (this.stepDust > 58) { this.stepDust = 0; this.fx.step(x - p.facing * 8, y, on); if (p.on === null) this.print(x - p.facing * 6, y); }
       } else if (this.crouch > 0) look.frame = 'crouch';
       else if (this.stillFor > 6) look.frame = 'sit';
       else if (this.stillFor > 2.5) look.frame = 'rest';
+      else if (this.stillFor > 0.12 && !this.sim.state.rescue) {
+        const edge = looksLikeEdge(this.sim.def, this.sim.room, blocks, p.on, x, p.y + PLAYER.h);
+        // he catches himself, less and less
+        if (edge) { const k = 1 - (this.stillFor - 0.12) / 2.4; look.frame = `teeter${calm ? 0 : Math.floor(time * 7) % 2}`; look.tilt = calm ? 0 : (edge * 0.05 + Math.sin(time * 11) * 0.09) * k; }
+      }
       const c = this.carriedBy;
       look.x += c.x; look.y += c.y; look.tilt = (look.tilt ?? 0) + c.turn;
       const saved = this.sim.state.rescue;
@@ -832,26 +887,35 @@ export class RoomScene extends Phaser.Scene {
       this.hero.update(look, secs, time, calm);
       if (this.pal.shown && this.mode !== 'falling') {
         this.pal.follow(this.sim, secs);
+        if (this.pal.landed) { this.fx.land(this.pal.x, this.pal.y, 0.12, groundOf(this.sim.def, this.pal.feet.on, this.pal.x / TILE)); }
+        this.pal.leaning = !saved && !p.grounded && p.vy > 110 && y > this.pal.y + 6 && Math.abs(x - this.pal.x) < 280;
         const grip = saved && { x, y: y - 21, thrown: ramp(saved.t, 2, 11), pull: ramp(saved.t, 10, HANG) * (1 - ramp(saved.t, saved.n - 12, saved.n)) };
-        this.pal.update(secs, time, calm, this.pal.feet.face, grip || undefined);
-      }
+        this.pal.update(secs, time, calm, this.pal.leaning ? Math.sign(x - this.pal.x) || 1 : this.pal.feet.face, grip || undefined);
+      } else if (this.pal.shown) { this.pal.leaning = true; this.pal.update(secs, time, calm, Math.sign(x - this.pal.x) || 1); }
     }
     if (this.mode === 'title') { this.balloon.setVisible(false); this.glow.setVisible(false); }
     else if (!(this.mode === 'film' && (this.stage.visible || !this.balloon.visible))) {
       const bx = mix(this.prev.bx, b.x) + 13, by = mix(this.prev.by, b.y) + 16 - this.balloonLift + (calm ? 0 : Math.sin(time * 2) * 3);
-      const away = b.tween ? (b.tween.x1 - b.tween.x0) * 0.02 : 0;
-      this.balloon.setPosition(bx, by).setScale(1 / RES).setAlpha(1).setAngle(calm ? 0 : Math.sin(time * 1.3) * 4 - Phaser.Math.Clamp(away, -16, 16)).setVisible(status !== 'done');
+      // its string trails behind, and swings on when it stops. When he is close it leans to him a little
+      const went = this.balloonWas && secs ? Phaser.Math.Clamp((bx - this.balloonWas) / secs, -900, 900) : 0, dx = p.x + PLAYER.w / 2 - bx, close = Math.max(0, 1 - Math.hypot(dx, p.y - by) / 190), gusty = this.gusty();
+      this.balloonWas = bx;
+      const hangs = this.balloonSway.run(went / 1100 - Math.sign(dx) * close * 0.16 - gusty * 0.3, secs) * (calm ? 0.2 : 1);
+      this.balloon.setPosition(bx, by).setScale(1 / RES).setAlpha(1).setAngle((calm ? 0 : Math.sin(time * 1.3) * 3) + Phaser.Math.Clamp(hangs, -0.8, 0.8) * 57).setVisible(status !== 'done');
       this.glow.setPosition(bx, by).setAlpha(1).setVisible(!this.sim.def.quiet);
       if (this.sim.def.endless) this.balloon.setVisible(false);
       if (b.tween && !calm && Math.random() < secs * 30) this.fx.spark(bx, by + 24, 1);
     }
+    this.passing(secs);
     this.ridden(secs, time, calm);
     this.hazards.draw(this.sim, k, secs, time, calm);
     this.shout(secs, time, calm);
     blocks.forEach((s: Block, i) => {
       const was = this.prev.blocks[i] ?? s, v = this.blockViews[i]!;
       const jumped = Math.abs(was.x - s.x) > TILE;
-      v.setPosition(jumped ? s.x : mix(was.x, s.x), mix(was.y, s.y)).setVisible(s.visible);
+      const give = this.settle(s, secs, v.alpha);
+      v.setPosition((jumped ? s.x : mix(was.x, s.x)) + (give?.x ?? 0), mix(was.y, s.y) + (give?.y ?? 0)).setVisible(s.visible);
+      const glove = this.gloves.get(s.id)?.run(0, secs);
+      if (glove !== undefined) (v.list[0] as Phaser.GameObjects.Image).setScale((1 - glove * (calm ? 0.3 : 1)) / RES, (1 + glove * 0.6 * (calm ? 0.3 : 1)) / RES);
       const def = this.sim.def;
       // ground that goes takes a while to work out which way
       if (s.dropping && !calm) v.setRotation((i % 2 ? -1 : 1) * Math.min(0.24, s.vy / 3400));
@@ -870,7 +934,7 @@ export class RoomScene extends Phaser.Scene {
       if (s.dropping && this.water) {
         // whatever falls in makes a splash of its own size
         const line = this.water.y, foot = (q: Point) => q.y + (q.y > line - s.h ? 0 : s.h);
-        if (foot(was) < line && foot(s) >= line) { this.water.splash(s.x + s.w / 2, Math.min(1, 0.45 + s.w / 300), 0, s.w / 2); if (Math.abs(s.x - this.view.x) < 620) this.host.audio.play('splash'); }
+        if (foot(was) < line && foot(s) >= line) { this.water.splash(s.x + s.w / 2, Math.min(1, 0.45 + s.w / 300), 0, s.w / 2); if (Math.abs(s.x - this.view.x) < 620) this.hear('splash', s.x + s.w / 2); }
       }
       // once it sinks there is nothing left to reflect, or the reflection would come up out of the water
       if (s.dropping && s.y + s.h > (def.water ?? 0) * TILE) this.mirrors[i]?.setVisible(false);
@@ -879,25 +943,31 @@ export class RoomScene extends Phaser.Scene {
       const v = this.drums[i]!;
       // never seen to change
       if (v.shown !== d.skin) { v.shown = d.skin; v.img.setTexture(`drum.${d.skin}`); }
-      v.hit = Math.max(0, v.hit - secs * 5);
+      const dip = v.dip.run(0, secs) * (calm ? 0.35 : 1);
       // a worn drum that is about to throw cannot keep still
       const eager = d.skin === 'blank' && d.throws && !this.sim.def.drums![i]!.label;
-      const high = (1 - 0.22 * Math.sin(v.hit * Math.PI)) * (eager ? (calm ? 1.12 : 1.03 + Math.sin(time * 41) * 0.03) : 1);
+      const high = Math.min(1.35, 1 - dip / 30) * (eager ? (calm ? 1.12 : 1.03 + Math.sin(time * 41) * 0.03) : 1);
       v.img.setX(45 + (eager && !calm ? Math.sin(time * 53) * 0.8 : 0)).setScale(1 / RES, Math.max(0.03, high) / RES);
     });
     for (const w of this.wheels) w.draw(w.g, this.sim.state.tick);
     for (const pic of this.pictures) {
       const near = Math.abs(p.x + PLAYER.w / 2 - pic.x) < (this.mode === 'flying' ? 190 : 85) && Math.abs(p.y + PLAYER.h - pic.y) < (this.mode === 'flying' ? 160 : 90);
       pic.near += ((near ? 1 : 0) - pic.near) * (1 - Math.exp(-secs * 5));
-      const size = 0.62 + pic.near * 0.58, turn = calm ? 0 : Math.sin(time * 0.9 + pic.x) * 0.02 * (1 - pic.near * 0.7);
+      const size = 0.62 + pic.near * 0.58, turn = (calm ? 0 : Math.sin(time * 0.9 + pic.x) * 0.02 * (1 - pic.near * 0.7)) + pic.sway.update(secs, pic.x, pic.y - 40, this.passer, this.gusty(), calm) * 0.3;
       pic.img.setScale(size / RES).setRotation(turn);
       if (pic.img.texture.key === 'drawing.torn') this.torn?.update(secs, pic.img.x, pic.img.y, size, turn, pic.near, calm);
     }
     this.lanternViews.forEach((v, i) => {
       const l = this.sim.lanterns[i]!;
       v.y = l.y + (calm ? 0 : Math.sin(time * 1.8 + i * 2) * 3);
-      if (!used[i] && !calm) v.setRotation(Math.sin(time * 1.2 + i) * 0.08);
+      v.setRotation(this.lanternSways[i]!.update(secs, l.x, l.y, this.passer, this.gusty(), calm) + (used[i] || calm ? 0 : Math.sin(time * 1.2 + i) * 0.05));
     });
+    for (const h of this.danglers) {
+      if (Math.abs(h.x - this.view.x) > 640) continue;
+      const by = h.sway.update(secs, h.x, h.y, this.passer, this.gusty(), calm) * h.loose;
+      h.o.setRotation(h.turn + by);
+      h.glow?.setPosition(h.x + by * 14, h.o.y - 1);
+    }
     this.decoyViews.forEach((v, i) => {
       const gone = this.sim.state.popped[i]! > tick, size = v.scaleX * RES;
       v.setScale((gone ? 0 : Math.min(0.94, size + secs * 4)) / RES).setAngle(calm ? 0 : Math.sin(time * 1.3 + i) * 5);
@@ -919,10 +989,31 @@ export class RoomScene extends Phaser.Scene {
     this.curtain.setVisible(this.curtainAt > 0.001).setPosition(left, top - 600 * (1 - this.curtainAt * this.curtainAt * (3 - 2 * this.curtainAt)));
   }
 
-  // how deep the snow lies on the ground here, 0 to 1
-  private settled(x: number): number {
-    const fall = this.sim.def.snowfall, k = fall ? (x - fall[0]) / (fall[1] - fall[0]) : 0;
-    return k <= 0.15 ? 0 : 0.35 + 0.65 * Math.min(1, k);
+  private settled(x: number): number { return snowAt(this.sim.def, x); }
+  // -1 to 1, the way the wind blows
+  private gusty(): number { const g = this.sim.gustAt(), dir = this.sim.def.gust?.dir ?? -1; return this.mode === 'film' ? 0 : g.on ? dir : g.left < 28 ? dir * 0.3 : 0; }
+  // where he is drawn, whoever moves him
+  private passing(secs: number): void {
+    const { img } = this.hero, q = this.passer, x = img.x, y = img.y - 24, far = Math.hypot(x - q.x, y - q.y) > 60 || !secs || !img.visible;
+    this.passer = { x, y, vx: far ? 0 : (x - q.x) / secs, vy: far ? 0 : (y - q.y) / secs };
+  }
+  // A floor that a trap has moved comes to rest with some weight. Nothing shows before it sets off, or it would be a warning
+  private settle(b: Block, secs: number, alpha: number): Point | null {
+    if (b.tween) { this.moving.set(b.id, { x: Math.sign(b.tween.x1 - b.tween.x0), y: Math.sign(b.tween.y1 - b.tween.y0) }); return null; }
+    const way = this.moving.get(b.id);
+    if (way) {
+      this.moving.delete(b.id);
+      if (b.ghost || b.dropping || !b.visible || alpha < 0.5) return null;
+      const s = { x: new Spring(420, 17), y: new Spring(420, 17) };
+      s.x.v = way.x * 75; s.y.v = way.y * 75;
+      this.settling.set(b.id, s);
+      if (Math.abs(b.x + b.w / 2 - this.view.x) < 620) { this.fx.crumble(b.x, way.y > 0 ? b.y + b.h : b.y, b.w); this.hear('settle', b.x + b.w / 2); }
+    }
+    const s = this.settling.get(b.id);
+    if (!s) return null;
+    const small = this.calm ? 0.25 : 1, at = { x: s.x.run(0, secs) * small, y: s.y.run(0, secs) * small };
+    if (b.dropping || Math.abs(s.x.at) + Math.abs(s.y.at) + (Math.abs(s.x.v) + Math.abs(s.y.v)) / 20 < 0.05) this.settling.delete(b.id);
+    return at;
   }
   // one line of footprints, his
   private print(x: number, y: number): void {
@@ -936,7 +1027,7 @@ export class RoomScene extends Phaser.Scene {
   private drawWeather(time: number, secs: number): void {
     const { def, lanterns } = this.sim, { left, top } = this, gust = this.sim.gustAt();
     const live = this.mode === 'play' || this.mode === 'falling';
-    if (live && gust.on !== this.windy) { this.windy = gust.on; if (gust.on) this.host.audio.play('wind'); }
+    if (live && gust.on !== this.windy) { this.windy = gust.on; if (gust.on) this.host.audio.play('wind'); this.host.audio.gust(gust.on ? 1 : 0); }
     this.weather.update(secs, time, left, top, def.snowfall ? Phaser.Math.Clamp((this.view.x / TILE - def.snowfall[0]) / (def.snowfall[1] - def.snowfall[0]), 0, 1) : def.snow || def.gust ? 1 : 0, !live ? 0 : Math.max(def.chapter === 4 ? this.hazards.gone * 0.9 : 0, gust.on ? 1 : gust.left < 28 ? 0.3 : 0), def.gust?.dir ?? -1, this.calm);
     this.fogAt = def.fog ? Math.min(1, this.fogAt + secs / 1.6) : 0;
     const { img } = this.hero, { gone } = this.hazards, white = def.chapter === 4;
@@ -1014,7 +1105,6 @@ export class RoomScene extends Phaser.Scene {
     this.host.audio.play('plop');
   }
   private ridden(secs: number, time: number, calm: boolean): void {
-    if (!this.rides.size) return;
     const { blocks, player: p } = this.sim.state, { hero, pal } = this, { feet } = pal, wrens = pal.shown && feet.on && !feet.hop && this.rides.has(feet.on) ? feet.on : null;
     const mid = (id: string) => { const b = blocks.find((q) => q.id === id)!; return b.x + b.w / 2; };
     if (wrens !== this.palOn && this.mode === 'play') {
@@ -1024,9 +1114,16 @@ export class RoomScene extends Phaser.Scene {
     }
     for (const b of blocks) { const ride = this.rides.get(b.id); if (ride && Math.abs(b.x - this.view.x) < 760) ride.update(secs, time, calm, { x: hero.img.x - b.x - b.w / 2, y: hero.img.y - 24 - b.y }); }
     const under = this.on ? this.rides.get(this.on)! : null, c = this.carriedBy, fade = Math.exp(-secs * 13), off = under ? p.x + PLAYER.w / 2 - mid(this.on!) : 0;
-    Object.assign(c, under ? { x: under.x, y: under.y + off * Math.sin(under.turn), turn: under.turn * 0.8 } : { x: c.x * fade, y: c.y * fade, turn: c.turn * fade });
+    // a drum's skin or a floor that has just stopped carries whoever stands on it, too
+    const held = (id: string | null) => {
+      if (id === null) return null;
+      const d = this.sim.state.drums.findIndex((q) => q.block === id), f = this.settling.get(id), small = calm ? 0.3 : 1;
+      return d >= 0 ? { x: 0, y: this.drums[d]!.dip.at * small } : f ? { x: f.x.at * small, y: f.y.at * small } : null;
+    };
+    const skin = p.grounded ? held(p.on) : null, theirs = pal.shown && !feet.hop ? held(feet.on) : null;
+    Object.assign(c, skin ? { ...skin, turn: 0 } : under ? { x: under.x, y: under.y + off * Math.sin(under.turn), turn: under.turn * 0.8 } : { x: c.x * fade, y: c.y * fade, turn: c.turn * fade });
     const hers = wrens ? this.rides.get(wrens)! : null, r = pal.ride;
-    Object.assign(r, hers ? { x: hers.x, y: hers.y + (pal.x - mid(wrens!)) * Math.sin(hers.turn) } : { x: r.x * fade, y: r.y * fade });
+    Object.assign(r, theirs ?? (hers ? { x: hers.x, y: hers.y + (pal.x - mid(wrens!)) * Math.sin(hers.turn) } : { x: r.x * fade, y: r.y * fade }));
   }
 
   private drawWater(time: number, secs: number): void {

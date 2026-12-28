@@ -10,6 +10,8 @@ export class Hero {
   readonly img: Phaser.GameObjects.Image;
   private scarf: Phaser.GameObjects.Graphics;
   private rope: { x: number; y: number; px: number; py: number }[] = [];
+  // what blows at the scarf, px/s². See RoomScene
+  wind = { x: 0, y: 0 };
   // his coat is on inside out
   inside = false;
   private squash = 0;
@@ -37,6 +39,10 @@ export class Hero {
     return { x: x + lx * Math.cos(rotation) - ly * Math.sin(rotation), y: y + lx * Math.sin(rotation) + ly * Math.cos(rotation), turn: rotation + at.nod * side, side };
   }
 
+  // something throws him, and the scarf comes after
+  whip(x: number, y: number): void { this.rope.forEach((p, i) => { p.px += x * i * 0.35; p.py += y * i * 0.35; }); }
+  // how often a foot has come down
+  get steps(): number { return Math.floor((this.walked / STRIDE) * 2); }
   // goes by distance, so the feet never slide
   runFrame(): string { return `run${Math.floor((this.walked / STRIDE) * RUN_FRAMES) % RUN_FRAMES}`; }
 
@@ -69,8 +75,9 @@ export class Hero {
       if (!i) { p.x = x; p.y = y; continue; }
       const vx = (p.x - p.px) * 0.93, vy = (p.y - p.py) * 0.93;
       p.px = p.x; p.py = p.y;
-      p.x += vx + breeze * dt * dt * (1 + i * 0.4) * 4;
-      p.y += vy + (330 + (calm ? 0 : Math.sin(time * 7 + i) * 220)) * dt * dt * 1.6;
+      const flutter = calm ? 0.4 : 1 + Math.sin(time * 19 + i * 1.3) * 0.35;
+      p.x += vx + (breeze + this.wind.x * flutter) * dt * dt * (1 + i * 0.4) * 4;
+      p.y += vy + (330 + this.wind.y * flutter + (calm ? 0 : Math.sin(time * 7 + i) * 220)) * dt * dt * 1.6;
     }
     for (let k = 0; k < 4; k++) for (let i = 1; i < this.rope.length; i++) {
       const a = this.rope[i - 1]!, b = this.rope[i]!;

@@ -1,17 +1,12 @@
 import type Phaser from 'phaser';
 import { RES } from '../art/textures.ts';
 import type { Look } from '../core/types.ts';
+import { Spring } from './Spring.ts';
 
 // What he rides on: ducks, horses, boats and gondolas. Only for show: the floor he stands on in core/sim.ts never moves
 // because of any of this. Every part hangs on a spring, so it always gives way, swings past, and settles.
 type Img = Phaser.GameObjects.Image;
 type Box = Phaser.GameObjects.Container;
-class Spring {
-  at = 0; v = 0;
-  private pull: number; private loss: number;
-  constructor(pull: number, loss: number) { this.pull = pull; this.loss = loss; }
-  step(to: number, dt: number): void { this.v += ((to - this.at) * this.pull - this.v * this.loss) * dt; this.at += this.v * dt; }
-}
 interface View { rock: Box; art: Box; parts: Record<string, Img> }
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const LEGS: [x: number, y: number, rest: number][] = [[-18, 24, 0.54], [-12, 26, -0.27], [16, 25, -0.98], [10, 26, 0.08]];

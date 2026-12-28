@@ -195,6 +195,68 @@ test('a duck gives way under him, makes waves and settles, and the rules never n
   expect(seen.drops).toBeGreaterThan(8);
 });
 
+// plays by hand, tick by tick. Runs in the page
+const byHand = () => {
+  const s = window.__game.scene as any;
+  s.game.loop.stop();
+  let clock = performance.now();
+  (window as any).tick = (n: number, each = () => {}) => { for (let i = 0; i < n; i++) { clock += 1000 / 60; s.game.scene.update(clock, 1000 / 60); each(); } };
+  for (let i = 0; i < 300 && s.mode !== 'play'; i++) (window as any).tick(1);
+};
+
+test('a drum carries him on its skin, and two alike look the same until he lands', async ({ page }) => {
+  await open(page, { room: nr('drums'), attempt: 1, floated: true });
+  await enter(page, 'Continue');
+  await page.evaluate(byHand);
+  const seen = await page.evaluate(() => {
+    const s = window.__game.scene as any, tick = (window as any).tick, p = s.sim.state.player, i = s.sim.state.drums.findIndex((d: any) => !d.throws), b = s.sim.state.blocks.find((q: any) => q.id === s.sim.state.drums[i].block);
+    const still = new Set(s.drums.map((d: any) => d.img.scaleY)).size;
+    s.script = Array.from({ length: 300 }, () => ({ left: false, right: false, jump: false }));
+    Object.assign(p, { x: b.x + 36, y: b.y - 90, vx: 0, vy: 150, grounded: false });
+    let dip = 0, off = 0, apart = 0, there = 0;
+    tick(60, () => { dip = Math.max(dip, s.drums[i].dip.at); if (p.on !== b.id || there++ < 2) return; off = Math.max(off, Math.abs(p.y + 28 - b.y)); apart = Math.max(apart, Math.abs(s.hero.img.y - 1 - b.y - s.drums[i].dip.at)); });
+    return { still, dip, off, apart };
+  });
+  expect(seen.still).toBe(1);
+  expect(seen.dip).toBeGreaterThan(3);
+  expect(seen.off).toBeLessThan(0.01);
+  expect(seen.apart).toBeLessThan(5);
+});
+
+test('a lantern swings when he runs past, and he wobbles at an edge', async ({ page }) => {
+  await open(page, { room: nr('shy-gap'), attempt: 1, floated: true, lanterns: [{ x: 160, y: 370 }] });
+  await enter(page, 'Continue');
+  await page.evaluate(byHand);
+  const seen = await page.evaluate(() => {
+    const s = window.__game.scene as any, tick = (window as any).tick, p = s.sim.state.player, row = s.sim.room.solid.findIndex((r: boolean[]) => r[3]), hold = (right: boolean, n: number) => { s.script = Array.from({ length: n }, () => ({ left: false, right, jump: false })); };
+    s.sim.lanterns[0].y = row * 30 - 60;
+    Object.assign(p, { x: 60, y: row * 30 - 28, vx: 200, vy: 0, grounded: true });
+    let most = 0;
+    hold(true, 30); tick(30, () => { most = Math.max(most, Math.abs(s.lanternViews[0].rotation)); });
+    Object.assign(p, { x: 8 * 30 - 7, y: row * 30 - 28, vx: 0, vy: 0 });
+    hold(false, 60); tick(40);
+    return { most, frame: s.hero.img.texture.key };
+  });
+  expect(seen.most).toBeGreaterThan(0.1);
+  expect(seen.frame).toMatch(/teeter/);
+});
+
+test('nothing lies under the music of the still water, the last scene and the credits', async ({ page }) => {
+  await open(page, { room: nr('good-words'), attempt: 1, floated: true });
+  await enter(page, 'Continue');
+  const air = await page.evaluate(() => {
+    const g = window.__game as any, { audio } = g, out: Record<string, number> = { room: audio.air };
+    audio.setMood('still'); out.water = audio.air;
+    audio.setMood('tune'); out.after = audio.air;
+    for (const film of ['ending', 'credits'] as const) { audio.setMood('tune'); g.scene[film](12, () => {}); out[film] = audio.air; }
+    audio.setMood('record'); out.record = audio.air;
+    return out;
+  });
+  expect(air.room).toBeGreaterThan(0);
+  expect(air.after).toBe(air.room);
+  expect([air.water, air.ending, air.credits, air.record]).toEqual([0, 0, 0, 0]);
+});
+
 test('a new room is never seen before it has been drawn', async ({ page }) => {
   await open(page, { room: nr('shy-gap'), attempt: 1, falls: 1 });
   await enter(page, 'Continue');

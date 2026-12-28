@@ -24,7 +24,7 @@ const run = async () => {
     const shot = async (what: string, code: string) => { await page.evaluate(code); await page.screenshot({ path: `${out}/${name}-${what}.png` }); };
     if (name === 'upright') await shot('0-turn', 'go(0.5); show(1.2)');
     await shot('1-title', 'go(1.5); show(4)');
-    await page.evaluate('[...document.querySelectorAll("#menu button")].at(-1).click()');
+    await page.evaluate('[...document.querySelectorAll("#menu button")].find((b) => b.textContent.includes("Settings")).click()');
     await shot('2-settings', 'show(4)');
     await page.evaluate('window.__game.play(); go(2.5)');
     await shot('3-play', 'show(4)');

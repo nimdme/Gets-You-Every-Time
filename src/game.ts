@@ -50,6 +50,7 @@ export class Game {
       this.showButtons();
       $('stage').classList.toggle('calm', this.save.settings.reducedMotion);
     };
+    this.menu.onPress = (kind) => this.audio.click(kind);
     this.controls.onPause = () => this.togglePause();
     this.controls.onMenu = (a) => { if (a === 'back') this.togglePause(); else this.menu.nav(a); };
     $('pause').onclick = () => this.togglePause();
@@ -76,6 +77,7 @@ export class Game {
 
   title(): void {
     this.playing = false;
+    this.audio.around(null);
     this.teach(false);
     stayAwake(false);
     this.captions.clear();
@@ -234,8 +236,9 @@ export class Game {
   }
   lastWords(on: boolean): void { $('words').children[3]!.classList.toggle('on', on); }
   togglePause(): void {
-    if (this.menu.open) { this.menu.back?.(); return; }
+    if (this.menu.open) { if (this.menu.back) { this.audio.click('back'); this.menu.back(); } return; }
     if (!this.playing) return;
+    if (!document.hidden) this.audio.click();
     this.audio.suspend();
     stopBuzz();
     this.pauseMenu();

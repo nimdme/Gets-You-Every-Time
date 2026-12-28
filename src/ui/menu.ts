@@ -27,7 +27,15 @@ export class Menu {
   private leaving = 0;
   onOpenChange: (open: boolean) => void = () => {};
   back: (() => void) | null = null;
-  constructor(root: HTMLElement) { this.root = root; }
+  onPress: (kind: 'press' | 'back') => void = () => {};
+  constructor(root: HTMLElement) {
+    this.root = root;
+    // before the button does its work, which may be to close the menu
+    root.addEventListener('click', (e) => {
+      const b = (e.target as HTMLElement).closest('button, input[type=checkbox]');
+      if (b && !b.classList.contains('lost')) this.onPress(b.hasAttribute('data-back') ? 'back' : 'press');
+    }, true);
+  }
   get open() { return !this.root.hidden; }
 
   private put(kind: Kind, box: HTMLElement, back: (() => void) | null = null): void {
@@ -55,13 +63,14 @@ export class Menu {
     if (above) this.root.after(old); else this.root.before(old);
     window.setTimeout(() => old.remove(), LEAVE);
   }
-  private row(choices: Choice[]): HTMLElement {
+  private row(choices: Choice[], back?: () => void): HTMLElement {
     const row = make('div', 'row');
     choices.forEach((c, i) => {
       const b = make('button', c.main ? 'main' : '', c.label);
       b.type = 'button';
       if (c.icon) b.insertAdjacentHTML('afterbegin', GEAR);
       b.style.setProperty('--i', String(i));
+      if (back && c.run === back) b.dataset.back = '';
       b.onclick = c.run;
       row.append(b);
     });
@@ -103,7 +112,7 @@ export class Menu {
     box.append(make('h2', '', heading), ...text.map((t) => make('p', '', t)));
     if (settings) { const s = make('div', 'settings'); s.append(...settingsRows(settings.value, settings.change)); box.append(s); }
     if (note) box.append(make('p', 'note', note));
-    box.append(this.row(choices));
+    box.append(this.row(choices, back));
     this.put('sign', box, back);
   }
 
@@ -122,7 +131,7 @@ export class Menu {
       p.append(e.harm ? this.lost(e.text, e.harm, () => { note.textContent = 'You just have to give it a minute.'; }) : e.text);
       log.append(p);
     }
-    box.append(make('h2', '', 'History'), log, note, this.row([{ label: 'Back', main: true, run: back }]));
+    box.append(make('h2', '', 'History'), log, note, this.row([{ label: 'Back', main: true, run: back }], back));
     this.put('sign', box, back);
     log.scrollTop = log.scrollHeight;
   }
