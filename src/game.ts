@@ -21,6 +21,8 @@ export class Game {
   save: Save = loadSave(storage, ROOMS.length);
   // dev only, ?room=6 starts in the sixth room
   private jump = import.meta.env.DEV ? Number(new URLSearchParams(location.search).get('room')) : 0;
+  // ?end plays only the credits. Nothing links to it, and it never touches the save
+  private encore = new URLSearchParams(location.search).has('end');
   readonly maker = 'NVEN';
   audio = new Audio();
   menu = new Menu($('menu'));
@@ -84,6 +86,10 @@ export class Game {
     this.titleMenu();
   }
   private titleMenu(again = false): void {
+    if (this.encore) {
+      this.menu.title(['Gets You', 'Every Time'], 'Follow the red balloon.', this.maker, [{ label: 'Watch the credits', main: true, run: () => this.enter() }, { label: 'Settings', icon: 'gear' as const, run: () => this.settings(() => this.titleMenu(true)) }], again);
+      return;
+    }
     const { room, attempt, finished } = this.save, started = room > 0 || attempt > 0, back = () => this.titleMenu(true);
     this.menu.title(['Gets You', 'Every Time'], finished && !started ? 'You have been here before.' : started ? 'The balloon waited for you.' : 'Follow the red balloon. Mind the floor.', this.maker, [
       { label: started ? 'Continue' : 'Come in', main: true, run: () => this.enter() },
@@ -101,7 +107,7 @@ export class Game {
     ] });
   }
   private hear(id: LineId): void {
-    if (this.save.heard.some(([line]) => line === id)) return;
+    if (this.encore || this.save.heard.some(([line]) => line === id)) return;
     this.save.heard.push([id, this.save.room]);
     this.store();
   }
@@ -124,16 +130,29 @@ export class Game {
   }
   private enter(): void {
     // a new telling starts with a clean page
-    if (this.save.room === 0 && this.save.attempt === 0) this.save.heard = [];
+    if (!this.encore && this.save.room === 0 && this.save.attempt === 0) this.save.heard = [];
     const from = this.menu.balloon();
     if (coarse()) void fill();
     this.audio.setLevels(this.save.settings.music, this.save.settings.sound);
     this.audio.start(); // has to happen on a press or the browser blocks it
     this.audio.play('curtain');
     this.menu.leave();
-    this.scene.enter(ROOMS[this.save.room]!.chapter, { x: from.x * 960, y: from.y * 540 }, () => this.play());
+    this.scene.enter(this.encore ? 1 : ROOMS[this.save.room]!.chapter, { x: from.x * 960, y: from.y * 540 }, () => { if (this.encore) this.onlyCredits(); else this.play(); });
   }
 
+  private onlyCredits(): void {
+    this.captions.names = true;
+    this.playing = true;
+    stayAwake(true);
+    this.menu.hide();
+    this.audio.prepare();
+    this.scene.credits(this.save.falls || 40, () => {
+      this.encore = false;
+      history.replaceState(null, '', location.pathname);
+      this.audio.setMood('clock');
+      this.title();
+    });
+  }
   play(intro = this.save.room === 0 && this.save.attempt === 0): void {
     this.audio.setLevels(this.save.settings.music, this.save.settings.sound);
     this.audio.start();
@@ -150,7 +169,7 @@ export class Game {
     }
   }
   private get canSkip(): boolean { const film = this.scene.film; return !this.menu.open && (film ? !film.locked && film.time > 0.6 : this.scene.listening); }
-  private skipScene(): void { if (this.canSkip) { if (this.scene.film) this.scene.film.skip(); else this.captions.next(); } }
+  private skipScene(): void { if (this.canSkip) { if (this.scene.film) this.scene.film.skip(); else this.scene.nextLine(); } }
   skipHint(): void { this.hint('Press E to skip', (this.scene.film?.time ?? 0) > 0.6 ? 'Tap again to skip' : 'Tap to skip', 3); this.skipShown = true; }
   buzz(kind: Buzz): void { if (this.touch && this.save.settings.buzz) buzz(kind); }
   private useTouch(on: boolean): void { if (on !== this.touch) { this.touch = on; this.showButtons(); } }

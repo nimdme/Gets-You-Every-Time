@@ -13,6 +13,7 @@ const PIECES = {
   found: new URL('./found.mp3', import.meta.url).href, mornings: new URL('./mornings.mp3', import.meta.url).href,
 };
 export type Piece = keyof typeof PIECES;
+const AFTER: Partial<Record<Piece, Piece>> = { looking: 'waiting', waiting: 'found', found: 'mornings' };
 const PIECE_LEVEL = 0.95;
 // the part of `waiting` that repeats, in seconds
 const LOOP = [4, 12] as const;
@@ -192,16 +193,33 @@ export class Audio {
   }
   // so it is there when it is needed
   ready(name: Piece): void { this.fetch(name).catch(() => {}); }
+  private unpacked = new Map<Piece, Promise<AudioBuffer>>();
+  private unpack(name: Piece): Promise<AudioBuffer> {
+    let p = this.unpacked.get(name);
+    if (!p) {
+      const ctx = this.ctx!;
+      // decoding empties the bytes, so give it a copy
+      p = this.fetch(name).then((b) => ctx.decodeAudioData(b.slice(0)));
+      p.catch(() => this.unpacked.delete(name));
+      this.unpacked.set(name, p);
+    }
+    return p;
+  }
   // The last scene and the still water. If the recording is late, it joins in where it should be by now.
-  // instead: what to play if it cannot be fetched
-  scene(name: Piece, instead?: Mood): void {
+  // instead: what to play if it cannot be fetched. fade: how long the piece before it takes to go, in seconds
+  scene(name: Piece, instead?: Mood, fade = 1.2): void {
     if (!this.ctx || this.piece?.name === name) return;
-    this.quiet(1.2);
+    this.quiet(fade);
     const ctx = this.ctx, out = ctx.createGain(), from = ctx.currentTime, now = (this.piece = { name, out, source: null as AudioBufferSourceNode | null });
     out.gain.value = PIECE_LEVEL;
     out.connect(this.music);
-    // decoding empties the bytes, so give it a copy
-    void this.fetch(name).then((b) => ctx.decodeAudioData(b.slice(0))).then((buffer) => {
+    const recording = this.unpack(name);
+    // it is large, so don't keep it once it is playing
+    this.unpacked.delete(name);
+    // unpacking takes a moment, so the one after it is made ready now, or there would be a gap between them
+    const next = AFTER[name];
+    if (next) this.unpack(next).catch(() => {});
+    void recording.then((buffer) => {
       if (this.piece !== now) return;
       const source = (now.source = ctx.createBufferSource()), late = Math.max(0, ctx.currentTime - from);
       source.buffer = buffer;

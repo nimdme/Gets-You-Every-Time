@@ -45,6 +45,11 @@ for (let i = 0; i < RUN_FRAMES; i++) {
   };
 }
 export const PLAYER_ART = { w: 64, h: 62, foot: 58, neck: 28 };
+// the back of his cap in each pose, counted from his feet, and how his head is tilted
+export function capOf(pose: string): { x: number; y: number; nod: number } {
+  const { lean = 1, sink = 0, shrug = 0, nod = 0 } = POSES[pose] ?? {}, [bx, by] = [-4.5, -1];
+  return { x: lean + bx * Math.cos(nod) - by * Math.sin(nod), y: sink - shrug - PLAYER_ART.neck - 1 + bx * Math.sin(nod) + by * Math.cos(nod), nod };
+}
 
 // Free the other chapters' scenery. Make sure nothing on screen still uses it!
 export function dropTextures(scene: Phaser.Scene, keep: number[]): void {
@@ -464,6 +469,10 @@ export const TALL = { w: 72, h: 112, foot: 106 };
 export const WALK_FRAMES = 10;
 export const PAIR = { w: 150, h: 134, foot: 130, old: 96, kid: 44, apart: 52 };
 export const HOPS = 6;
+// where he stands in the drawing of the two of them today, and how tall it is up to the ground
+export const NOW = { w: 150, h: 134, foot: 130, tomas: 54 };
+export const BIGTOP = { w: 340, h: 290 };
+export const CALENDAR = { w: 50, h: 56 };
 export const WINDOW = { x: 292, y: 72, w: 370, h: 262 };
 function people(add: Add) {
   const WREN = '#6d2433', TOMAS = '#2b1c39', INK = '#1f1429', RIM = 'rgba(255,226,170,.8)';
@@ -502,7 +511,8 @@ function people(add: Add) {
   });
   // They look at each other. ahead: this one (he, if it is both) looks where they are going instead, still holding on behind.
   // free: not holding on, because he is in the air (fly) or they are apart
-  const pair = (c: CanvasRenderingContext2D, phase: number | null, hop: number, who: 'both' | 'old' | 'kid' = 'both', ahead = false, free?: 'walk' | 'fly') => {
+  const WHITE: { side: string; lip: string; temple?: string } = { side: '#f4efe8', lip: '#f4efe8' }, GREYING = { side: '#6f6a73', lip: '#7d7780', temple: '#d8d3d2' };
+  const pair = (c: CanvasRenderingContext2D, phase: number | null, hop: number, who: 'both' | 'old' | 'kid' = 'both', ahead = false, free?: 'walk' | 'fly', hair = WHITE) => {
     const turned = (middle: number, draw: () => void) => { c.save(); if (ahead) { c.translate(middle * 2, 0); c.scale(-1, 1); } draw(); c.restore(); };
     const step = (k: number, size: number) => (phase === null ? [0, 0] : [Math.sin(phase + k) * size, Math.max(0, Math.cos(phase + k)) * size * 0.4]) as [number, number];
     const fly = free === 'fly', [a, b, d, e] = [fly ? [-7, 9] as [number, number] : step(0, 10), fly ? [5, 14] as [number, number] : step(Math.PI, 10), step(1, 6), step(1 + Math.PI, 6)], up = hop, hand = hop * 0.6;
@@ -539,15 +549,118 @@ function people(add: Add) {
     }
     if (who === 'kid') return;
     turned(96, () => {
-      c.fillStyle = '#f4efe8'; c.beginPath(); c.ellipse(103, 33, 3.4, 6.5, 0, 0, 7); c.fill(); c.beginPath(); c.ellipse(90.5, 37.5, 5, 2.6, -0.15, 0, 7); c.fill();
+      c.fillStyle = hair.side; c.beginPath(); c.ellipse(103, 33, 3.4, 6.5, 0, 0, 7); c.fill(); if (hair.temple) { c.fillStyle = hair.temple; c.beginPath(); c.ellipse(101.4, 34.5, 1.5, 4.4, 0, 0, 7); c.fill(); } c.fillStyle = hair.lip; c.beginPath(); c.ellipse(90.5, 37.5, 5, 2.6, -0.15, 0, 7); c.fill();
       c.fillStyle = INK; c.beginPath(); c.arc(91, 31.5, 1.1, 0, 7); c.fill();
       c.fillStyle = '#cf4b45'; c.beginPath(); c.moveTo(86, 27); c.quadraticCurveTo(88, 17, 97, 18); c.quadraticCurveTo(107, 19, 106, 27); c.fill(); c.beginPath(); c.roundRect(79, 25.5, 15, 3.4, 1.7); c.fill();
       c.strokeStyle = RED; c.lineWidth = 5; c.beginPath(); c.moveTo(89, 45.5); c.quadraticCurveTo(96, 48.5, 104, 45); c.stroke(); c.lineWidth = 4; c.beginPath(); c.moveTo(93, 47); c.lineTo(91, 56); c.stroke();
     });
   };
+  // The two of them as they are today, with the faces from his room and the coat the figure with the lantern wears.
+  // Wren is ahead and leads him by the hand, as he once led Wren.
+  type Now = 'sit' | 'take' | 'rise' | number | null;
+  const now = (c: CanvasRenderingContext2D, how: Now) => {
+    const phase = typeof how === 'number' ? how : null, seated = how === 'sit' || how === 'take', rise = how === 'rise', held = how !== 'sit';
+    const step = (k: number, size: number) => (phase === null ? [0, 0] : [Math.sin(phase + k) * size, Math.max(0, Math.cos(phase + k)) * size * 0.4]) as [number, number];
+    const line = (pts: number[][], w: number, fill: string) => ({ w, fill, path: () => { c.moveTo(pts[0]![0]!, pts[0]![1]!); for (const q of pts.slice(1)) c.lineTo(q[0]!, q[1]!); } });
+    const area = (path: () => void, fill: string) => ({ w: 0, fill, path });
+    // Wren's head is the one from his room (home.wren.look), only smaller. It is turned to him until they walk
+    const at = (x: number, y: number): [number, number] => [109 + (phase === null ? -1 : 1) * (x - 48) * 0.53, 32 + (y - 44) * 0.5];
+    const bend = (...p: [number, number, number, number]) => c.quadraticCurveTo(...at(p[0], p[1]), ...at(p[2], p[3]));
+    const back = () => { c.moveTo(...at(56, 20)); bend(28, 10, 18, 36); bend(12, 62, 24, 74); bend(40, 72, 40, 50); };
+    const front = () => { c.moveTo(...at(63, 30)); bend(56, 15, 36, 18); bend(17, 24, 20, 52); bend(22, 66, 32, 68); bend(38, 54, 36, 41); bend(50, 40, 63, 30); };
+    const SKIN = '#e2bfa2', HERS = '#dcae8d', JEANS = '#34455f', hand = held ? [86, 82] : [92, 76];
+    // his hips and his shoulders
+    const [hx, hy, sx, sy] = seated ? [44, 96, 47, 58] : rise ? [44, 88, 57, 51] : [54, 92, 55, 46], legs = seated ? [[[hx, 101], [68, 101], [67, 126]], [[hx, 103], [63, 103], [61, 126]]] : rise ? [[[hx, 92], [64, 105], [60, 126]], [[hx, 94], [58, 107], [54, 126]]]
+      : ([[49, step(0, 9)], [60, step(Math.PI, 9)]] as const).map(([x, [mx, my]]) => [[x, 98], [x + mx, 126 - my]]);
+    const parts = [
+      ...legs.flatMap((l) => { const [fx, fy] = l.at(-1)!; return [line(l, 7.5, INK), line([[fx!, fy! + 1], [fx! + 6, fy! + 1]], 6, INK)]; }),
+      area(() => { c.moveTo(sx - 9, sy); c.quadraticCurveTo(sx, sy - 4, sx + 9, sy); c.quadraticCurveTo(sx + 14, sy + 6, sx + 13, sy + 18); c.lineTo(hx + (seated ? 15 : 17), hy + 9); c.quadraticCurveTo(hx, hy + 14, hx - (seated ? 12 : 17), hy + 9); c.lineTo(sx - 14, sy + 16); c.quadraticCurveTo(sx - 14, sy + 5, sx - 9, sy); }, TOMAS),
+      line(held ? [[sx + 7, sy + 8], [(sx + 90) / 2, sy * 0.45 + 47], [hand[0]! - 2, hand[1]!]] : [[sx + 4, sy + 8], [sx + 8, sy + 24], [sx + 17, sy + 33]], 8, TOMAS), ...(held ? [] : [area(() => c.arc(sx + 20, sy + 35, 3.6, 0, 7), SKIN)]),
+      area(() => c.ellipse(sx + (rise ? 4 : 1), sy - 13, 9, 10.5, 0, 0, 7), SKIN),
+      ...([[104, step(0.6, 10)], [114, step(0.6 + Math.PI, 10)]] as const).flatMap(([x, [mx, my]]) => { const out = phase === null ? -6 : 6; return [line([[x, 96], [x + mx, 126 - my]], 7, JEANS), line([[x + mx + out, 127 - my], [x + mx, 127 - my]], 6, INK)]; }),
+      line([[118, 53], [125, 65], [131, 74]], 7.5, WREN), area(() => c.arc(133, 76, 3.4, 0, 7), HERS),
+      area(() => { c.moveTo(101, 46); c.quadraticCurveTo(109, 42, 117, 46); c.quadraticCurveTo(122, 50, 121, 62); c.lineTo(124, 97); c.quadraticCurveTo(109, 102, 95, 97); c.lineTo(97, 62); c.quadraticCurveTo(96, 50, 101, 46); }, WREN),
+      line([[101, 53], [94, 68], [hand[0]! + 3, hand[1]!]], 7.5, WREN), area(() => c.arc(hand[0]!, hand[1]!, 3.8, 0, 7), HERS),
+      area(back, '#33202b'), area(() => c.ellipse(109, 32, 9, 10.5, 0, 0, 7), HERS), area(() => { const [x, y] = at(65, 47.5); c.ellipse(x, y, 2.3, 1.9, 0, 0, 7); }, HERS), area(front, '#3b2530'),
+    ];
+    for (const rim of [true, false]) for (const { w, fill, path } of parts) {
+      c.beginPath(); path();
+      if (w || rim) { c.strokeStyle = rim ? RIM : fill; c.lineWidth = w + (rim ? 2.6 : 0); c.stroke(); }
+      if (!w) { c.fillStyle = rim ? RIM : fill; c.fill(); }
+    }
+    c.save(); c.translate(sx + (rise ? 4 : 1), sy - 13); if (seated) c.rotate(-0.12);
+    c.fillStyle = '#f4efe8'; c.beginPath(); c.ellipse(-7, 1, 3.4, 6.5, 0, 0, 7); c.fill(); c.beginPath(); c.ellipse(5.5, 5.5, 5, 2.6, 0.15, 0, 7); c.fill();
+    c.fillStyle = INK; c.beginPath(); c.arc(5, -0.5, 1.1, 0, 7); c.fill();
+    c.fillStyle = '#cf4b45'; c.beginPath(); c.moveTo(10, -5); c.quadraticCurveTo(8, -15, -1, -14); c.quadraticCurveTo(-11, -13, -10, -5); c.fill(); c.beginPath(); c.roundRect(2, -6.5, 15, 3.4, 1.7); c.fill();
+    c.restore();
+    c.strokeStyle = '#e5383b'; c.lineWidth = 5; c.beginPath(); c.moveTo(sx - 7, sy - 0.5); c.quadraticCurveTo(sx, sy + 2.5, sx + 8, sy - 0.5); c.stroke();
+    c.fillStyle = INK; c.beginPath(); c.arc(...at(56.5, 44), 1.15, 0, 7); c.fill();
+    c.strokeStyle = '#a9645c'; c.lineWidth = 1; c.beginPath(); c.moveTo(...at(52.5, 54)); bend(56.5, 57.5, 61, 53.5); c.stroke();
+    c.strokeStyle = '#e5383b'; c.lineWidth = 4.5; c.beginPath(); c.moveTo(102, 45.5); c.quadraticCurveTo(109, 48.5, 116, 45.5); c.stroke();
+  };
+  for (const how of ['sit', 'take', 'rise'] as const) add(`now.${how}`, 150, 134, (c) => now(c, how));
+  add('now.stand', 150, 134, (c) => now(c, null));
+  for (let i = 0; i < WALK_FRAMES; i++) add(`now.walk${i}`, 150, 134, (c) => now(c, (i / WALK_FRAMES) * Math.PI * 2));
+  // the two tents of the credits: striped, with a way in that is lit from the inside
+  add('bigtop', BIGTOP.w, BIGTOP.h, (c, w, h) => {
+    const m = w / 2, eaves = 158;
+    c.strokeStyle = '#33213d'; c.lineWidth = 5; c.beginPath(); c.moveTo(m, 40); c.lineTo(m, 8); c.stroke(); c.fillStyle = '#e5383b'; c.beginPath(); c.moveTo(m + 2, 8); c.lineTo(m + 34, 17); c.lineTo(m + 2, 27); c.fill();
+    const stripes = (path: () => void, n: number, top: number, spread: number) => { c.save(); c.beginPath(); path(); c.clip(); for (let i = 0; i < n; i++) { const a = (i / n - 0.5) * 2, b = ((i + 1) / n - 0.5) * 2; c.fillStyle = i % 2 ? '#fbe6c2' : '#c8453f'; c.beginPath(); c.moveTo(m + a * spread, top); c.lineTo(m + b * spread, top); c.lineTo(m + b * m, h); c.lineTo(m + a * m, h); c.fill(); } c.restore(); };
+    stripes(() => c.rect(38, eaves - 6, w - 76, h), 16, eaves, m - 12);
+    c.fillStyle = 'rgba(45,20,55,.28)'; c.fillRect(38, eaves, w - 76, h - eaves);
+    stripes(() => { c.moveTo(m, 34); c.quadraticCurveTo(m + 46, 118, w - 14, eaves); c.lineTo(14, eaves); c.quadraticCurveTo(m - 46, 118, m, 34); }, 16, 34, 6);
+    for (let i = 0; i < 16; i++) { const x = 14 + ((i + 0.5) * (w - 28)) / 16; c.fillStyle = i % 2 ? '#c8453f' : '#fbe6c2'; c.beginPath(); c.arc(x, eaves, (w - 28) / 32, 0, Math.PI); c.fill(); }
+    const g = c.createLinearGradient(0, h - 128, 0, h); g.addColorStop(0, '#ffcf7a'); g.addColorStop(1, '#fff1c9');
+    c.fillStyle = g; c.beginPath(); c.moveTo(m, h - 132); c.quadraticCurveTo(m + 12, h - 60, m + 52, h); c.lineTo(m - 52, h); c.quadraticCurveTo(m - 12, h - 60, m, h - 132); c.fill();
+    c.strokeStyle = '#8a2f3c'; c.lineWidth = 4; c.stroke();
+  });
+  // the glove by itself, knuckles up, so that it can move on its spring, and the box it lives in
+  add('fist', 64, 70, (c) => {
+    const lace = '#fbe6c2', line = (w: number, colour: string, path: () => void) => { c.strokeStyle = colour; c.lineWidth = w; c.beginPath(); path(); c.stroke(); };
+    const hand = () => { c.moveTo(20, 52); c.quadraticCurveTo(8, 40, 11, 22); c.quadraticCurveTo(15, 4, 34, 4); c.quadraticCurveTo(54, 5, 54, 25); c.quadraticCurveTo(54, 40, 45, 52); };
+    c.beginPath(); hand(); c.closePath(); c.strokeStyle = RIM; c.lineWidth = 2.6; c.stroke(); c.fillStyle = '#e5383b'; c.fill();
+    c.fillStyle = 'rgba(90,10,30,.28)'; c.beginPath(); c.moveTo(45, 52); c.quadraticCurveTo(54, 40, 54, 25); c.quadraticCurveTo(52, 44, 26, 48); c.lineTo(20, 52); c.fill();
+    c.fillStyle = '#e5383b'; c.beginPath(); c.ellipse(16, 34, 8, 13, 0.35, 0, 7); c.fill(); line(1.8, 'rgba(90,10,30,.5)', () => { c.ellipse(16, 34, 8, 13, 0.35, -1.5, 1.7); });
+    for (const x of [27, 37, 46]) line(1.6, 'rgba(90,10,30,.35)', () => { c.moveTo(x, 6 + Math.abs(x - 34) * 0.12); c.quadraticCurveTo(x + 1.5, 13, x, 19); });
+    c.fillStyle = 'rgba(255,255,255,.4)'; c.beginPath(); c.ellipse(24, 13, 6, 3, -0.6, 0, 7); c.fill();
+    c.fillStyle = lace; c.beginPath(); c.roundRect(16, 50, 33, 14, 4); c.fill(); line(1.6, '#c8453f', () => { c.moveTo(17, 57); c.lineTo(48, 57); });
+  });
+  add('fistbox', 84, 62, (c, w, h) => {
+    c.save(); c.beginPath(); c.roundRect(3, 2, w - 6, h - 2, 4); c.clip();
+    for (let i = 0; i < 6; i++) { c.fillStyle = i % 2 ? '#fbe6c2' : '#c8453f'; c.fillRect(3 + i * 13, 0, 13, h); }
+    c.fillStyle = 'rgba(45,20,55,.22)'; c.fillRect(0, h - 14, w, 14); c.restore();
+    c.strokeStyle = '#33213d'; c.lineWidth = 3; c.beginPath(); c.roundRect(3, 2, w - 6, h - 3, 4); c.stroke();
+    c.fillStyle = '#e0a83a'; c.beginPath(); for (let i = 0; i < 10; i++) { const a = -Math.PI / 2 + (i * Math.PI) / 5, r = i % 2 ? 6.5 : 15; c.lineTo(w / 2 + Math.cos(a) * r, 32 + Math.sin(a) * r); } c.closePath(); c.fill(); c.strokeStyle = '#33213d'; c.lineWidth = 1.6; c.stroke();
+  });
+  // the ducks, once they are off their sticks. The last one is not quite a duck
+  for (const cow of [false, true]) add(cow ? 'quack.cow' : 'quack.body', 72, 44, (c) => {
+    const shape = () => { c.moveTo(4, 8); c.quadraticCurveTo(14, 18, 26, 14); c.quadraticCurveTo(44, 8, 60, 14); c.quadraticCurveTo(70, 22, 62, 32); c.quadraticCurveTo(52, 42, 34, 41); c.quadraticCurveTo(8, 40, 4, 8); };
+    c.beginPath(); shape(); c.strokeStyle = RIM; c.lineWidth = 2.4; c.stroke(); c.fillStyle = cow ? '#fbf3e2' : '#f2c14e'; c.fill();
+    c.save(); c.beginPath(); shape(); c.clip(); if (cow) { c.fillStyle = '#5b3d3a'; for (const [x, y, a, b] of [[16, 24, 9, 6], [36, 36, 8, 5], [56, 20, 9, 7]] as const) { c.beginPath(); c.ellipse(x, y, a, b, 0.4, 0, 7); c.fill(); } }
+    c.fillStyle = 'rgba(120,60,20,.18)'; c.beginPath(); c.ellipse(36, 44, 32, 9, 0, 0, 7); c.fill(); c.restore();
+  });
+  for (const cow of [false, true]) for (const open of [false, true]) add(`quack.${cow ? 'moo' : 'head'}${open ? '.open' : ''}`, 44, 44, (c) => {
+    c.fillStyle = cow ? '#fbf3e2' : '#f2c14e'; c.beginPath(); c.arc(19, 16, 11.5, 0, 7); c.fill(); c.beginPath(); c.moveTo(9, 20); c.quadraticCurveTo(12, 32, 7, 42); c.lineTo(27, 42); c.quadraticCurveTo(24, 32, 29, 21); c.fill();
+    if (cow) { c.fillStyle = '#5b3d3a'; c.beginPath(); c.ellipse(13, 9, 6, 5, -0.5, 0, 7); c.fill(); c.fillStyle = '#efe4d0'; c.beginPath(); c.moveTo(16, 6); c.quadraticCurveTo(13, 1, 17, 0); c.lineTo(20, 5); c.fill(); }
+    c.fillStyle = '#d9772b';
+    if (open) { c.beginPath(); c.moveTo(29, 14); c.quadraticCurveTo(38, 8, 42, 9); c.quadraticCurveTo(37, 15, 30, 18); c.fill(); c.beginPath(); c.moveTo(29, 18); c.quadraticCurveTo(36, 21, 39, 27); c.quadraticCurveTo(31, 27, 27, 22); c.fill(); }
+    else { c.beginPath(); c.moveTo(29, 13); c.quadraticCurveTo(38, 14, 42, 18); c.quadraticCurveTo(36, 23, 28, 21); c.fill(); }
+    c.fillStyle = INK; c.beginPath(); c.arc(23, 13, 2, 0, 7); c.fill(); c.fillStyle = '#fff'; c.beginPath(); c.arc(23.7, 12.3, 0.7, 0, 7); c.fill();
+  });
+  for (const cow of [false, true]) add(cow ? 'quack.cowwing' : 'quack.wing', 34, 22, (c) => { c.fillStyle = cow ? '#e6d8c0' : '#d9a032'; c.beginPath(); c.moveTo(31, 5); c.quadraticCurveTo(18, 0, 6, 6); c.quadraticCurveTo(0, 9, 2, 12); c.quadraticCurveTo(8, 21, 20, 18); c.quadraticCurveTo(31, 15, 31, 5); c.fill(); });
+  add('quack.foot', 18, 18, (c) => { c.strokeStyle = '#d9772b'; c.lineWidth = 3; c.beginPath(); c.moveTo(7, 1); c.lineTo(7, 14); c.stroke(); c.fillStyle = '#d9772b'; c.beginPath(); c.moveTo(4, 17); c.lineTo(7, 12); c.lineTo(17, 17); c.fill(); });
+  add('heart', 24, 22, (c) => { c.fillStyle = '#e5383b'; c.beginPath(); c.moveTo(12, 20); c.bezierCurveTo(-4, 9, 4, -2, 12, 6); c.bezierCurveTo(20, -2, 28, 9, 12, 20); c.fill(); });
+  add('flower', 40, 56, (c) => {
+    c.strokeStyle = '#5f8f4a'; c.lineWidth = 3.4; c.beginPath(); c.moveTo(18, 54); c.quadraticCurveTo(24, 36, 20, 20); c.stroke(); c.fillStyle = '#5f8f4a'; c.beginPath(); c.ellipse(28, 38, 8, 3.6, -0.6, 0, 7); c.fill();
+    c.fillStyle = '#fff3dc'; for (let i = 0; i < 7; i++) { const a = (i / 7) * Math.PI * 2; c.beginPath(); c.arc(20 + Math.cos(a) * 8, 16 + Math.sin(a) * 8, 5.4, 0, 7); c.fill(); }
+    c.fillStyle = '#e8a21c'; c.beginPath(); c.arc(20, 16, 5.6, 0, 7); c.fill();
+  });
   add('pair', 150, 134, (c) => pair(c, null, 0));
-  for (let i = 0; i < WALK_FRAMES; i++) add(`pair.walk${i}`, 150, 134, (c) => pair(c, (i / WALK_FRAMES) * Math.PI * 2, 0, 'both', true));
-  for (let i = 1; i <= HOPS; i++) add(`pair.hop${i}`, 150, 134, (c) => pair(c, null, i * 2.5));
+  // The two of them as they were, for the end of the credits. He is years younger there, and only going grey.
+  // In the water and in the window his hair stays white: there it must be plain at once that he is an old man.
+  add('then', 150, 134, (c) => pair(c, null, 0, 'both', false, undefined, GREYING));
+  for (let i = 0; i < WALK_FRAMES; i++) add(`then.walk${i}`, 150, 134, (c) => pair(c, (i / WALK_FRAMES) * Math.PI * 2, 0, 'both', true, undefined, GREYING));
+  for (let i = 1; i <= HOPS; i++) add(`then.hop${i}`, 150, 134, (c) => pair(c, null, i * 2.5, 'both', false, undefined, GREYING));
   // keep them where they stand in the pair, so the hands still meet at PAIR.apart
   for (const who of ['old', 'kid'] as const) {
     add(`true.${who}`, 150, 134, (c) => pair(c, null, 0, who));
@@ -597,6 +710,13 @@ function people(add: Add) {
     c.strokeStyle = '#efe4d0'; c.lineWidth = 3; c.beginPath(); c.arc(799, 388, 5, -1.5, 1.5); c.stroke(); c.fillStyle = '#efe4d0'; c.beginPath(); c.roundRect(780, 379, 19, 18, [2, 2, 6, 6]); c.fill(); c.fillRect(775, 396, 30, 2.5);
     c.fillStyle = '#efe4d0'; c.beginPath(); c.arc(196, 150, 31, 0, 7); c.fill(); c.strokeStyle = '#3a2b3b'; c.lineWidth = 5; c.stroke();
     c.lineWidth = 2; for (let k = 0; k < 12; k++) { const a = (k * Math.PI) / 6; c.beginPath(); c.moveTo(196 + Math.sin(a) * 25, 150 - Math.cos(a) * 25); c.lineTo(196 + Math.sin(a) * (k % 3 ? 23 : 20), 150 - Math.cos(a) * (k % 3 ? 23 : 20)); c.stroke(); }
+  });
+  // the frame of a flip calendar. Ending.ts writes the date on it
+  add('home.calendar', CALENDAR.w, CALENDAR.h, (c, w, h) => {
+    c.fillStyle = '#33253a'; c.beginPath(); c.moveTo(7, 6); c.lineTo(w - 7, 6); c.lineTo(w - 1, h); c.lineTo(1, h); c.fill();
+    c.fillStyle = '#a65a55'; c.beginPath(); c.roundRect(5, 8, w - 10, 14, [3, 3, 0, 0]); c.fill();
+    c.fillStyle = '#efe4d0'; c.fillRect(5, 22, w - 10, h - 28); c.fillStyle = 'rgba(60,30,50,.2)'; c.fillRect(5, h - 8, w - 10, 2);
+    c.strokeStyle = '#d9b48f'; c.lineWidth = 2; for (const x of [15, w - 15]) { c.beginPath(); c.arc(x, 7, 4, Math.PI * 0.9, Math.PI * 2.1); c.stroke(); }
   });
   add('home.balloon', 40, 50, (c) => { c.fillStyle = '#e5383b'; c.beginPath(); c.ellipse(20, 21, 15, 18.5, 0, 0, 7); c.fill(); c.beginPath(); c.moveTo(20, 38); c.lineTo(15.5, 44); c.lineTo(24.5, 44); c.fill(); c.fillStyle = 'rgba(255,255,255,.45)'; c.beginPath(); c.ellipse(14, 14, 3.4, 6, 0.5, 0, 7); c.fill(); });
   const lit = (c: CanvasRenderingContext2D, fill: string, path: () => void, rim = 2.4) => { c.beginPath(); path(); c.strokeStyle = 'rgba(255,230,185,.6)'; c.lineWidth = rim; c.stroke(); c.fillStyle = fill; c.fill(); };

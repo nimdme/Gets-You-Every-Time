@@ -47,3 +47,7 @@ it.each(ROOMS.map((r) => [r.id, r] as const))('%s says everything that matters, 
   for (const line of wanted) expect(up.get(line) ?? 0, line).toBeGreaterThan(readTime(line as LineId) - 0.05);
   if (waited > 5) console.log(`${name}: a perfect run waits ${waited.toFixed(1)} s`);
 });
+it('asks whether they are remembered, and answers it straight away', async () => {
+  const { readFileSync } = await import('node:fs');
+  expect(readFileSync('src/scenes/Interlude.ts', 'utf8')).toContain("4: { hill: ['hill.who', 'hill.plenty']");
+});

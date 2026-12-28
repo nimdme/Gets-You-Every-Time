@@ -1,6 +1,6 @@
 import { expect, it } from 'vitest';
 import { readFileSync } from 'node:fs';
-import { LAST, PARADE, VISITS, WATER } from '../../src/content/cues.ts';
+import { arrives, LAST, PARADE, SPEED, staysFor, TALK_DAY, VISITS, walked, WATER } from '../../src/content/cues.ts';
 import { score } from '../../scripts/compose.ts';
 import { arrange, BEATS, chordAt, PACE, parade, returning, shade, TUNE, type Note } from '../../src/audio/score.ts';
 
@@ -58,6 +58,25 @@ it('plays the whole tune in the last scene, and only comes home when they touch'
 });
 it('finishes one fade between visits before the next begins', () => {
   VISITS.forEach((v, i) => { if (i) expect(v.at - VISITS[i - 1]!.at).toBeGreaterThanOrEqual(VISITS[i - 1]!.fade - 1e-6); });
+});
+it('turns the calendar only forward, and into the right season', () => {
+  const season = { sun: [5, 6, 7, 8], leaves: [9, 10, 11], snow: [12, 1, 2], rain: [3, 4] };
+  for (const { date: [month, day], sky } of VISITS) { expect(season[sky], `${month} ${day}`).toContain(month); expect(day >= 1 && day <= 28).toBe(true); }
+  // the first morning is the next day, and each one after that is less than a year later
+  expect(VISITS[0]!.date).toEqual([TALK_DAY[0], TALK_DAY[1] + 1]);
+  VISITS.forEach((v, i) => { if (i) expect(v.date).not.toEqual(VISITS[i - 1]!.date); });
+  const years = VISITS.filter((v, i) => i && v.date[0] < VISITS[i - 1]!.date[0]).length;
+  expect(years).toBe(2);
+});
+it('stops for the floor, the ducks and the glove, and is still on time for the music', () => {
+  // from the first step to the title, and from "And you" on, he is exactly where the score expects him
+  for (const w of [0, 0.5, 5, PARADE.DAWN, PARADE.DAWN + 4.5, PARADE.YOU + 0.3, PARADE.TOMAS, PARADE.WREN, PARADE.TENT, PARADE.HALT]) expect(walked(w)).toBeCloseTo(w * SPEED, 4);
+  for (let w = 0; w < PARADE.HALT; w += 0.05) { const step = walked(w + 0.05) - walked(w); expect(step).toBeGreaterThanOrEqual(-1e-6); expect(step / 0.05).toBeLessThan(SPEED * 1.4); }
+  for (const at of ['floor', 'ducks', 'glove'] as const) {
+    const from = arrives(at), to = from + staysFor(at);
+    expect(walked(to - 0.4) - walked(from + 0.4)).toBeLessThan(0.01);
+    expect(walked(to + 1) - walked(to)).toBeGreaterThan(50);
+  }
 });
 it('credits the music the way its licence asks', () => {
   const readme = readFileSync('README.md', 'utf8');

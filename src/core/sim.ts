@@ -243,9 +243,10 @@ export class Sim {
     return false;
   }
 
-  // After he has been knocked over, everything else carries on for a moment. Only for show
-  idle(): void {
-    if (this.state.status !== 'fallen') return;
+  // After he has been knocked over, everything else carries on for a moment. Only for show.
+  // anyway: also while he is carried over it
+  idle(anyway = false): void {
+    if (this.state.status !== 'fallen' && !anyway) return;
     this.state.tick++;
     this.blinkBlocks();
     for (const b of this.state.blocks) this.moveBlock(b);

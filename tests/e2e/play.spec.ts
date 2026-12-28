@@ -336,7 +336,7 @@ test('the ending counts the real falls, cannot be skipped by accident, and start
   await film(68);
   await expect(page.locator('#caption')).toContainText('WrenEvery time.');
   await film(99);
-  await expect(page.locator('#words')).toContainText('Tomas went looking for Wren37times.');
+  await expect(page.locator('#words')).toContainText('Grandpa Tomas went looking for Wren37times in his memories.');
   await film(104);
   await expect(page.locator('#words em.on')).toHaveText('Every one of them was you.');
   await film(114.5);
@@ -354,9 +354,12 @@ test('the ending counts the real falls, cannot be skipped by accident, and start
   await page.keyboard.up('ArrowRight');
   await expect.poll(() => page.evaluate(() => (window.__game.audio as unknown as { mood: string }).mood)).toBe('record');
   await film(8.5);
-  await expect(page.locator('#words')).toHaveText('He forgot my name.');
-  await film(16);
-  await expect(page.locator('#words')).toHaveText('He never forgot to look for me.');
+  await expect(page.locator('#words')).toHaveText('You forgot my name.');
+  await film(14.4);
+  await expect(page.locator('#words')).toContainText('You never forgot to look for me,');
+  await expect(page.locator('#words em')).not.toHaveClass(/on/);
+  await film(16.6);
+  await expect(page.locator('#words em.on')).toHaveText('Grandpa.');
   expect(await scenery(page)).toEqual({ chapters: '1', lost: [] });
   await film(400);
   await expect(page.getByRole('heading', { name: 'About dementia' })).toBeVisible();
@@ -471,7 +474,7 @@ test('pause holds the world still, saves settings, and can skip a room', async (
   await expect.poll(async () => (await saved(page)).room, { timeout: 30_000 }).toBe(2);
 });
 
-for (const id of ['the-watch', 'words', 'who-is-that', 'lost', 'ana', 'drums', 'wrong-drums', 'inside-out', 'good-words']) test(`skipping ${id} still says everything the story needs`, async ({ page }) => {
+for (const id of ['the-watch', 'words', 'who-is-that', 'lost', 'ana', 'drums', 'wrong-drums', 'inside-out', 'good-words', 'every-trick', 'runaway', 'again', 'big-wheel', 'one-more-ride']) test(`skipping ${id} still says everything the story needs`, async ({ page }) => {
   const room = rooms.findIndex(([name]) => name === id);
   await open(page, { room, attempt: 0 });
   await enter(page, 'Continue');
@@ -491,6 +494,60 @@ for (const id of ['the-watch', 'words', 'who-is-that', 'lost', 'ana', 'drums', '
     return { missing: need.filter((l: any) => !said.includes(l)), needed: need.length > 0, moved: g.save.room - room };
   });
   expect(seen).toEqual({ missing: [], needed: true, moved: 1 });
+});
+
+test('E goes on to the next thing that is said when a room is skipped', async ({ page }) => {
+  await open(page, { room: nr('every-trick'), attempt: 0 });
+  await enter(page, 'Continue');
+  const said = await page.evaluate(() => {
+    const g = window.__game, s = g.scene as any, lines: string[] = [], show = g.captions.onShow;
+    g.captions.onShow = (l) => { lines.push(l); show(l); };
+    s.game.loop.stop();
+    let clock = performance.now(), n = 0;
+    const step = () => { clock += 1000 / 60; s.game.scene.update(clock, 1000 / 60); };
+    for (let i = 0; i < 300 && s.mode !== 'play'; i++) step();
+    s.skipRoom();
+    const room = g.save.room;
+    for (; n < 60 * 60 && g.save.room === room && !s.film; n++) { step(); if (n % 30 === 0 && s.mode === 'flying') s.nextLine(); }
+    return { lines, secs: n / 60 };
+  });
+  expect(said.lines).toEqual(expect.arrayContaining(['rain', 'all.glove']));
+  expect(said.secs).toBeLessThan(16);
+});
+
+test('?end plays only the credits, and leaves the save alone', async ({ page }) => {
+  await open(page, { room: nr('ducks'), attempt: 2, falls: 12, heard: [['duck.start', nr('ducks')]] });
+  const before = await page.evaluate(() => localStorage.getItem('visiting-hours'));
+  await page.goto('/?lite&end');
+  await expect(page.locator('#menu')).not.toContainText(/dementia|tomas|wren|grandpa/i);
+  await page.getByRole('button', { name: 'Watch the credits' }).click();
+  await expect.poll(() => page.evaluate(() => window.__game.scene.sim.def.id)).toBe('again-tomorrow');
+  await page.evaluate(() => { const s = window.__game.scene as any; s.game.loop.stop(); s.script = []; const f = s.film; for (let i = 0; i < 160 * 20 && s.film === f; i++) f.update(0.05); s.game.loop.wake(); });
+  await expect(page.getByRole('button', { name: 'Continue' })).toBeVisible();
+  expect(new URL(page.url()).search).toBe('');
+  expect(await page.evaluate(() => localStorage.getItem('visiting-hours'))).toBe(before);
+});
+
+test('the music does not stop when he takes the hand', async ({ page }) => {
+  await open(page, { room: nr('last-step'), attempt: 0, falls: 3 });
+  await enter(page, 'Continue');
+  const seen = await page.evaluate(async ({ WAIT, TRUTH }) => {
+    const s = window.__game.scene as any, a = window.__game.audio as any, out: [number, string | undefined][] = [];
+    s.game.loop.stop();
+    s.ending(3, () => {});
+    const f = s.film;
+    f.time = WAIT - 1;
+    for (let i = 0; i < 30; i++) f.update(0.05);
+    for (let i = 0; i < 100 && !a.piece?.source; i++) await new Promise((r) => setTimeout(r, 50));
+    await a.unpacked.get('found');
+    f.hold = null;
+    while (f.time < TRUTH + 1) { f.update(0.05); out.push([f.time, a.piece?.name]); }
+    // it was ready, so it starts at its first note
+    await new Promise((r) => setTimeout(r, 0));
+    return { before: out.filter(([t]) => t < TRUTH).map(([, n]) => n), after: out.at(-1)![1], going: !!a.piece?.source };
+  }, { WAIT: LAST.WAIT, TRUTH: LAST.TRUTH });
+  expect(new Set(seen.before)).toEqual(new Set(['waiting']));
+  expect(seen).toMatchObject({ after: 'found', going: true });
 });
 
 test('says how to float until he does it', async ({ page }) => {

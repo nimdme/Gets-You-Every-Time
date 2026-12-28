@@ -31,8 +31,10 @@ html { -webkit-tap-highlight-color: transparent; -webkit-touch-callout: none; -w
 #words { position: absolute; inset: 0 14%; display: grid; place-content: center; justify-items: center; text-align: center; gap: .4cqw; opacity: 0; pointer-events: none; transition: opacity 1.4s; font: italic 500 max(18px, 3cqw)/1.35 Alegreya, serif; color: #fff3dc; text-shadow: 0 1px 3px var(--ink), 0 0 26px var(--ink); text-wrap: balance; white-space: pre-line; }
 #words.on { opacity: 1; }
 #words strong { font: 400 max(38px, 9cqw)/1.1 Rye, serif; font-variant-numeric: tabular-nums; }
-#words.said { font-size: max(24px, 4.6cqw); }
+/* above the two of them, not in the middle: a tent comes in from the right */
+#words.said { inset: 12% 24% auto 0; font-size: max(24px, 4.6cqw); }
 #words em { margin-top: .7em; opacity: 0; transition: opacity 1.8s; }
+#words.said em { margin-top: 0; }
 #words em.on { opacity: 1; }
 #words :empty { display: none; }
 #pause { position: absolute; top: 2.6%; right: 1.5%; width: clamp(44px, 28px + 1.5cqw, 64px); aspect-ratio: 1; padding: 0; border: 0; border-radius: 50%; background: #1f142980; box-shadow: inset 0 0 0 2px #fbe6c266; color: var(--cream); cursor: pointer; animation: in .4s .2s backwards; transition: background .2s, box-shadow .2s, transform .1s; }

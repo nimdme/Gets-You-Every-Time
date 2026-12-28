@@ -111,7 +111,8 @@ export const LINES = {
   'found.2': wren("I said I'd come, didn't I? Give me your hand.", 'The promise kept.', 'The promise kept, by the one it was made to.'),
 
   // hill after chapter 4
-  'hill.plenty': wren("I know who you are. That's plenty to be going on with.", 'Love.', 'Wren will do the remembering.'),
+  'hill.who': wren("You don't remember me, do you?", 'Grandpa was away so long that he is afraid the child has forgotten him.', 'Tomas does not know who Wren is.'),
+  'hill.plenty': wren("That's all right. I know who you are. That's plenty to be going on with.", 'Love.', 'Wren will do the remembering.'),
 
   // Chapter 5
   'home.open': wren("Come on, you. I'll walk you back.", 'Going home.', 'Back to his room.'),

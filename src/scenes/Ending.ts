@@ -1,6 +1,6 @@
 import type Phaser from 'phaser';
-import { PAPER, RES } from '../art/textures.ts';
-import { HELLO, LAST, VISITS, type Sky, type Visit } from '../content/cues.ts';
+import { CALENDAR, PAPER, RES } from '../art/textures.ts';
+import { HELLO, LAST, TALK_DAY, VISITS, type Sky, type Visit } from '../content/cues.ts';
 import { HOME } from '../content/oddities.ts';
 import type { LineId } from '../content/story.ts';
 import { BESIDE } from './Companion.ts';
@@ -12,6 +12,10 @@ import { windowGlass } from './Window.ts';
 
 const FLOOR = 480, TOMAS = 580, WREN = 384, MEET = { x: 479, y: 397 };
 const LIGHT: Record<Sky, number> = { sun: 0xffffff, leaves: 0xffe9cf, snow: 0xe9eefb, rain: 0xc6c4d8 };
+const MONTHS = ['JAN', 'FEB', 'MAR', 'APR', 'MAY', 'JUN', 'JUL', 'AUG', 'SEP', 'OCT', 'NOV', 'DEC'];
+// where the calendar stands, and how many pages are seen to turn between two visits
+const DATE = { x: 882, y: 399 }, PAGES = 4;
+const days = ([month, day]: readonly [number, number]) => (month - 1) * 30.4 + day;
 const mix = (a: number, b: number, k: number) => a + (b - a) * k;
 const shade = (a: number, b: number, k: number) => [16, 8, 0].reduce((n, s) => n | (Math.round(mix((a >> s) & 255, (b >> s) & 255, k)) << s), 0);
 
@@ -42,12 +46,26 @@ export function ending(s: RoomScene, falls: number, done: () => void): void {
   const lampGlow = image('glow', 216, 344, 2.6), both = image('glow', MEET.x, MEET.y - 30, 5).setAlpha(0);
   const wall = image('home.room', -16, -9).setOrigin(0).setScale(992 / 960 / RES);
   const things = Object.entries(HOME).map(([item, [ix, iy, size]]) => image(`home.${item}`, ix, iy, size).setOrigin(0.5, 0.98));
+  const calendar = image('home.calendar', DATE.x, DATE.y).setOrigin(0.5, 1), rings = DATE.y - CALENDAR.h + 8, sheet = { w: CALENDAR.w - 10, h: CALENDAR.h - 14, band: 14 };
+  // A page with its own month and day, hanging from the rings. One lies still, the other turns over in front of it
+  const leaf = () => {
+    const box = s.add.container(DATE.x, rings), paper = s.add.graphics();
+    const print = (size: number, colour: string, y: number) => s.add.text(0, y, '', { fontFamily: 'Alegreya, Georgia, serif', fontStyle: 'bold', fontSize: `${size}px`, color: colour, resolution: RES * 2 }).setOrigin(0.5);
+    const month = print(11, '#fff3dc', sheet.band / 2 - 0.5), date = print(27, '#33253a', sheet.band + (sheet.h - sheet.band) / 2 - 1.5);
+    box.add([paper, month, date]);
+    return { box, show([m, d]: readonly [number, number], tint: number, blend: (c: number) => number, dim: number): void {
+      const shadow = (c: number) => shade(blend(c), 0x2a1c30, dim);
+      paper.clear().fillStyle(shadow(0xefe4d0)).fillRect(-sheet.w / 2, 0, sheet.w, sheet.h).fillStyle(shadow(0xa65a55)).fillRect(-sheet.w / 2, 0, sheet.w, sheet.band).lineStyle(1, shadow(0xc9b8a4)).lineBetween(-sheet.w / 2, sheet.h - 0.5, sheet.w / 2, sheet.h - 0.5);
+      month.setText(MONTHS[m - 1]!).setTint(tint); date.setText(`${d}`).setTint(tint);
+    } };
+  };
+  const lying = leaf(), turning = leaf(), loops = s.add.graphics();
   wall.setPosition(0, 0).setScale(1 / RES);
   const edge = s.add.rectangle(-60, -60, 1080, 660, 0x5a4655).setOrigin(0);
-  room.add([edge, glass.box, wall, dial, drawing, ...things, lampGlow, both, look, smile, wren, tomas, bowed, up, arm, lines, balloon, arms]);
+  room.add([edge, glass.box, wall, dial, drawing, ...things, calendar, lying.box, turning.box, loops, lampGlow, both, look, smile, wren, tomas, bowed, up, arm, lines, balloon, arms]);
   const black = put(s.add.rectangle(left - 20, top - 20, 1000, 580, dark).setOrigin(0).setDepth(57).setAlpha(0));
   const eyes = put(s.add.rectangle(left - 20, top - 20, 1000, 580, dark).setOrigin(0).setDepth(64).setAlpha(0));
-  const inside = [wall, drawing, ...things, balloon, wren, look, smile, tomas, bowed, up, arm];
+  const inside = [wall, drawing, ...things, calendar, balloon, wren, look, smile, tomas, bowed, up, arm];
 
   const limb = (from: [number, number], elbow: [number, number], to: [number, number], size: number, colour: number, skin: number) => {
     const edge = shade(colour, 0x140a18, 0.4);
@@ -66,7 +84,7 @@ export function ending(s: RoomScene, falls: number, done: () => void): void {
   // Three mornings with the same first words, and all the visits in between, one fading into the next through the seasons.
   // On the third he asks for the story, and this time it is plain who is asking. Then the first picture of the game comes back.
   const { START, ASK, WAIT, TRUTH, COUNT, MORNING, DAYS, STORY, END } = LAST, talk = DAYS[2] + HELLO;
-  const shot = opening(s);
+  const shot = opening(s, true);
   // The visit that is ending. It is drawn again every frame, so its rain keeps falling while it fades.
   const fine = s.sharp, before = put(s.add.renderTexture(left, top, 960 * fine, 540 * fine).setOrigin(0).setScale(1 / fine).setDepth(53).setVisible(false));
   let telling = false;
@@ -74,15 +92,15 @@ export function ending(s: RoomScene, falls: number, done: () => void): void {
   const tap = () => { if (waited > 0.4) tapped = true; };
   addEventListener('pointerdown', tap);
   const yours = !falls ? 'Every step of it was you.' : falls === 1 ? 'That was you.' : 'Every one of them was you.';
-  const count = (n: number) => (falls ? s.host.words('Tomas went looking for Wren', String(n), n === 1 ? 'time.' : 'times.', false, yours) : s.host.words('Tomas went looking for Wren.', '', '', false, yours));
+  const count = (n: number) => (falls ? s.host.words('Grandpa Tomas went looking for Wren', String(n), `${n === 1 ? 'time' : 'times'} in his memories.`, false, yours) : s.host.words('Grandpa Tomas went looking for Wren in his memories.', '', '', false, yours));
   const film = (s.film = new Film(END, [
     say(1.3, 'end.step'),
     { at: LAST.ROOM, run: () => audio.scene('looking') },
     say(START + 0.4, 'end.looking'), say(START + 5.8, 'end.little'), say(START + 12, 'end.falling'), say(START + 17.2, 'end.know'), say(START + 22.8, 'promise'),
     say(ASK, 'end.find'),
-    // they touch, and for one breath there is nothing, not even the clock
-    { at: WAIT + 0.1, run: () => { audio.quiet(0.5); audio.setMood('still'); } },
-    { at: TRUTH, run: () => { audio.scene('found'); s.host.buzz('heart'); } },
+    // They touch, and the clock stops. The music does not: it goes on under the first bar of the next piece, on the same chord
+    { at: WAIT + 0.1, run: () => audio.setMood('still') },
+    { at: TRUTH, run: () => { audio.scene('found', undefined, 3); s.host.buzz('heart'); } },
     say(LAST.EVERY, 'end.every'),
     { at: COUNT, run: () => count(falls) },
     { at: COUNT + 4.2, run: () => s.host.lastWords(true) },
@@ -155,6 +173,27 @@ export function ending(s: RoomScene, falls: number, done: () => void): void {
       for (let i = 1; i <= 20; i++) { const k = i / 20; lines.lineTo(mix(kx, bow.x, k) + Math.sin(k * Math.PI) * 12, mix(ky, bow.y, k * (0.72 + 0.28 * k))); }
       lines.strokePath().lineStyle(2.4, blend(0xfff0d7)).lineBetween(bow.x, bow.y, bow.x, bow.y + 23).lineStyle(1.8, blend(0xfff0d7))
         .strokeEllipse(bow.x - 5, bow.y - 2, 10, 6).strokeEllipse(bow.x + 5, bow.y - 2, 10, 6).lineBetween(bow.x, bow.y, bow.x - 5, bow.y + 11).lineBetween(bow.x, bow.y, bow.x + 6, bow.y + 9);
+      // The calendar is never part of the fade, or two dates would show through each other: both pictures get the same pages.
+      const c = morning ? n : 0, was = VISITS[c - 1]?.date ?? TALK_DAY, to = VISITS[c]!, start = days(was), ahead = (days(to.date) - start + 365) % 365;
+      const pages = Math.min(PAGES, Math.ceil(ahead)), since = morning ? t - to.at - (c ? 0.1 : 1.5) : 0, long = 0.25 + pages * 0.42;
+      const turned = calm ? (since > 0 ? pages : 0) : pages * Math.max(0, Math.min(1, since / long)), page = Math.min(pages, Math.floor(turned)), k = turned - page, over = k * k * (3 - 2 * k);
+      const dateAt = (i: number): readonly [number, number] => {
+        if (i <= 0) return was;
+        if (i >= pages) return to.date;
+        const d = (start + (ahead * i) / pages) % 365;
+        return [Math.floor(d / 30.4) % 12 + 1, Math.max(1, Math.min(28, Math.ceil(d % 30.4)))];
+      };
+      // it lifts from the bottom and goes over the rings. The page behind it lies in its shadow until then
+      const lift = Math.cos(over * Math.PI * 0.62);
+      lying.show(dateAt(over ? page + 1 : page), tint, blend, over ? 0.3 * Math.max(0, lift) : 0);
+      turning.box.setVisible(over > 0 && lift > 0.02).setScale(1 + 0.1 * Math.sin(over * Math.PI), Math.max(0.02, lift));
+      if (turning.box.visible) turning.show(dateAt(page), tint, blend, 0.32 * (1 - lift));
+      loops.clear();
+      // its back shows above the rings for a moment, and sinks away behind them
+      const back = lift <= 0.02 ? 9 * Math.sin(Math.max(0, (over - 0.806) / 0.194) * Math.PI) : 0;
+      if (back > 0.3) loops.fillStyle(blend(0xd8c9b2)).fillRect(DATE.x - sheet.w / 2, rings - back, sheet.w, back);
+      loops.lineStyle(2, blend(0xd9b48f));
+      for (const x of [-10, 10]) loops.beginPath().arc(DATE.x + x, rings - 1, 4, Math.PI * 0.9, Math.PI * 2.1).strokePath();
       const now = Math.min(life, touch > 0 && !morning ? (stopped ??= life) : life), a = (Math.floor(now) / 60) * Math.PI * 2;
       const [hour, minute] = morning ? today.clock : [4, 0], ha = ((hour + minute / 60) / 6) * Math.PI, ma = (minute / 30) * Math.PI;
       dial.clear().lineStyle(3.2, 0x3a2b3b).lineBetween(196, 150, 196 + Math.sin(ha) * 15.3, 150 - Math.cos(ha) * 15.3).lineStyle(2.4, 0x3a2b3b).lineBetween(196, 150, 196 + Math.sin(ma) * 21, 150 - Math.cos(ma) * 21).lineStyle(1.2, 0xb1423f).lineBetween(196, 150, 196 + Math.sin(a) * 23, 150 - Math.cos(a) * 23).fillStyle(0x3a2b3b).fillCircle(196, 150, 2.6);
@@ -172,9 +211,9 @@ export function ending(s: RoomScene, falls: number, done: () => void): void {
     // it never goes dark in between, only when he closes his eyes
     const dawn = ramp(t, MORNING, MORNING + 2.2) * (1 - ramp(t, STORY - 2.6, STORY - 0.2));
     black.setAlpha(morning ? 1 - dawn : ramp(t, COUNT - 3.4, COUNT - 0.6));
-    // eyes closed: the dark room, the drawing, the balloon and the door, as at the very start
+    // eyes closed: the dark room, the drawing, the balloon and the door, as at the very start. But this time it is him in the chair
     if (t >= STORY) {
-      if (!telling) { telling = true; s.hero.setDepth(62); s.hero.setVisible(true); s.hero.settle(left + 385, top + 425); s.balloon.setDepth(63).setVisible(true); s.stage.setVisible(true); s.keepsake.setTexture('drawing.empty').setVisible(true); }
+      if (!telling) { telling = true; s.hero.setVisible(false); s.balloon.setDepth(63).setVisible(true); s.stage.setVisible(true); s.keepsake.setTexture('drawing.empty').setVisible(true); }
       s.stage.clear();
       shot(6.6 + (t - STORY) * 0.52, secs, left, top);
       const lids = Math.max(1 - ramp(t, STORY, STORY + 2.2), ramp(t, END - 3.2, END - 0.8));
@@ -186,7 +225,7 @@ export function ending(s: RoomScene, falls: number, done: () => void): void {
   }, () => { removeEventListener('pointerdown', tap); captions.clear(); s.host.hint(''); s.host.words();
     s.bright = false;
     s.stage.setVisible(false).clear(); s.keepsake.setVisible(false); s.paperGlow.setVisible(false); s.hero.setDepth(10); s.balloon.setDepth(5);
-    credits(s, done);
+    credits(s, falls, done);
   }));
   let stopped: number | undefined;
   film.hold = WAIT;

@@ -1,5 +1,5 @@
 import type Phaser from 'phaser';
-import { PLAYER_ART, RES, RUN_FRAMES } from '../art/textures.ts';
+import { capOf, PLAYER_ART, RES, RUN_FRAMES } from '../art/textures.ts';
 
 const SIZE = 0.82;
 const STRIDE = 58;
@@ -30,6 +30,12 @@ export class Hero {
   kick(amount: number): void { this.squashSpeed += amount * 14; }
   // call this after moving the player somewhere else, or the scarf whips across the screen
   settle(x: number, y: number): void { this.rope = []; this.last = { x, y }; this.squash = this.squashSpeed = this.tilt = 0; }
+
+  // where something tucked into his cap would be
+  get cap(): { x: number; y: number; turn: number; side: number } {
+    const { x, y, scaleX, scaleY, rotation, texture } = this.img, at = capOf(texture.key.split('.').at(-1)!), lx = at.x * scaleX * RES, ly = at.y * scaleY * RES, side = Math.sign(scaleX) || 1;
+    return { x: x + lx * Math.cos(rotation) - ly * Math.sin(rotation), y: y + lx * Math.sin(rotation) + ly * Math.cos(rotation), turn: rotation + at.nod * side, side };
+  }
 
   // goes by distance, so the feet never slide
   runFrame(): string { return `run${Math.floor((this.walked / STRIDE) * RUN_FRAMES) % RUN_FRAMES}`; }

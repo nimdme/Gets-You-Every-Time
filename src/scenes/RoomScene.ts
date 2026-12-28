@@ -14,11 +14,13 @@ import type { Game } from '../game.ts';
 import { Backdrop } from './Backdrop.ts';
 import { BESIDE, Companion } from './Companion.ts';
 import { Effects } from './Effects.ts';
+import { Flight } from './Flight.ts';
 import { Film, ramp } from './Film.ts';
 import { Hero, type HeroLook } from './Hero.ts';
 import { Tunnel } from './Tunnel.ts';
 import { build } from '../core/room.ts';
 import { ending, found } from './Ending.ts';
+import { credits } from './Credits.ts';
 import { held } from './Held.ts';
 import { TornPage } from './TornPage.ts';
 import { interlude } from './Interlude.ts';
@@ -27,7 +29,7 @@ import { foreword, intro } from './Intro.ts';
 import { Weather } from './Weather.ts';
 
 const TITLE: Omit<RoomDef, 'chapter'> = { id: 'title', map: build(64, 18, [[2, 13, 1, 'P'], [0, 14, 64, '#', 4], [62, 13, 1, 'B']]), traps: [] };
-export type Mode = 'title' | 'film' | 'arrive' | 'play' | 'falling' | 'leaving';
+export type Mode = 'title' | 'film' | 'arrive' | 'play' | 'falling' | 'flying' | 'leaving';
 const RESPAWN = 0.34;
 const ARRIVE = 1.5;
 const LEAVE = 2.3;
@@ -129,8 +131,8 @@ export class RoomScene extends Phaser.Scene {
   private balloonLift = 0;
   // how long he has been flying, waiting for the voice to finish
   private hung = 0;
-  // the balloon comes to fetch him, when a room is skipped
-  private fetched = false;
+  // the balloon carries him through the room, when it is skipped
+  private flight: Flight | null = null;
   // skipped, but somebody still has to find him
   private waitingForThem = false;
   // the camera may leave the room
@@ -205,7 +207,8 @@ export class RoomScene extends Phaser.Scene {
     this.shouted = {};
     this.knock = null;
     this.punched = 0;
-    this.free = this.fetched = this.waitingForThem = false;
+    this.free = this.waitingForThem = false;
+    this.flight = null;
     if (this.blown && this.blown !== def.id) this.blown = '';
     this.signs.clear();
     this.fx.calm = this.calm;
@@ -446,6 +449,7 @@ export class RoomScene extends Phaser.Scene {
 
   hill(chapter: number, falls: number, next: number, done: () => void): void { interlude(this, chapter, falls, next, done); }
   ending(falls: number, done: () => void): void { ending(this, falls, done); }
+  credits(falls: number, done: () => void): void { credits(this, falls, done); }
   startX(def: RoomDef): number {
     const p = new Sim(def).state.player;
     return p.x + PLAYER.w / 2;
@@ -491,6 +495,7 @@ export class RoomScene extends Phaser.Scene {
     }
     if (this.mode === 'arrive') { this.arrive(secs); return; }
     if (this.mode === 'leaving') { this.leave(secs); return; }
+    if (this.mode === 'flying') { if (this.flight!.update(secs)) this.landed(); return; }
     if (this.mode === 'falling') {
       this.wait -= secs;
       const { knock } = this;
@@ -563,8 +568,7 @@ export class RoomScene extends Phaser.Scene {
     }
     this.aim(secs, false, { x: hx, y: hy - 40 });
     this.draw(1, secs, true);
-    const coming = this.fetched && !this.calm ? 330 * (1 - ramp(t, 0, 0.42)) : 0;
-    this.balloon.setVisible(true).setPosition(hx + 6 - coming * 0.4, hy - 72 - coming).setAngle(Math.cos(swing * 3.4) * 7);
+    this.balloon.setVisible(true).setPosition(hx + 6, hy - 72).setAngle(Math.cos(swing * 3.4) * 7);
     this.glow.setPosition(hx + 6, hy - 72);
     if (!this.calm && Math.random() < secs * 14) this.fx.spark(hx, hy - 10, 1);
     if (this.host.chapterEnds) this.cover.setAlpha(ramp(t, 1.2, LEAVE - 0.1));
@@ -573,29 +577,57 @@ export class RoomScene extends Phaser.Scene {
   }
 
   // on the way out, while somebody is still talking
-  get listening(): boolean { return this.mode === 'leaving' && this.hung > 0 && this.host.captions.keeping; }
+  get listening(): boolean { return this.mode === 'flying' || this.mode === 'leaving' && this.hung > 0 && this.host.captions.keeping; }
   private fly(): void { this.mode = 'leaving'; this.wait = LEAVE; this.hung = 0; this.host.teach(false); }
 
-  // Skipping a room is a ride over it. Anything the story needs is still said on the way.
+  nextLine(): void { if (this.mode === 'flying') this.flight!.next(); else this.host.captions.next(); }
+
+  // Skipping a room is a flight through it, and what is said there is told on the way.
   skipRoom(): void {
-    const { def, state } = this.sim, { captions, host } = { captions: this.host.captions, host: this.host };
-    if (this.mode === 'leaving') { if (captions.keeping) captions.next(); return; }
-    if (this.mode === 'falling' || !ROOMS[host.save.room + 1]) { host.advance(); return; }
+    const { def } = this.sim, { captions, host } = { captions: this.host.captions, host: this.host };
+    if (this.mode === 'leaving' || this.mode === 'flying') { if (this.mode === 'flying' || captions.keeping) this.nextLine(); return; }
+    if (!ROOMS[host.save.room + 1]) { host.advance(); return; }
+    if (this.mode === 'falling') host.retry();
     host.teach(false);
-    captions.settle();
+    host.hint('');
+    if (captions.busy && !Object.values(def.opening ?? {}).some((id) => captions.saying(id as LineId))) captions.settle();
     this.stillFor = 0;
-    for (const line of [...Object.values(def.opening ?? {}), ...def.traps.flatMap((t) => t.actions).flatMap((a) => (a.do === 'say' || a.do === 'focus' ? [a.line] : []))]) if (KEEP.has(line)) host.tell(line as LineId, true);
+    if (def.endless) for (const line of [...Object.values(def.opening ?? {}), ...def.traps.flatMap((t) => t.actions).flatMap((a) => (a.do === 'say' || a.do === 'focus' ? [a.line] : []))]) if (KEEP.has(line)) host.tell(line as LineId, true);
     if (def.endless) { this.mode = 'play'; this.waitingForThem = true; return; }
-    if (def.stillWater && !this.truth) { this.toWater(() => this.lift()); return; }
-    state.player.vx = state.player.vy = 0;
+    if (def.stillWater && !this.truth) { captions.settle(); this.toWater(() => this.lift()); return; }
     this.lift();
   }
   private lift(): void {
-    const { player: p, balloon: b } = this.sim.state;
-    Object.assign(b, { x: p.x + 3, y: p.y + PLAYER.h - 74, tween: null });
-    this.fetched = true;
     this.host.audio.play('balloon');
+    this.mode = 'flying';
+    this.flight = new Flight(this);
+    this.host.skipHint();
+  }
+  // from here on it is like any other way out
+  private landed(): void {
+    const { player: p, balloon: b } = this.sim.state;
+    Object.assign(b, { x: p.x + PLAYER.w / 2 - 6, y: p.y + PLAYER.h - 74, tween: null });
+    this.flight = null;
     this.fly();
+  }
+  // hanging from the balloon. coming: how far away it still is, before it has him
+  carried(secs: number, at: { x: number; y: number; face: number; tilt: number; coming: number }, look: Point): void {
+    const { x, y, face, tilt, coming } = at, time = this.time.now / 1000;
+    this.hero.update({ frame: coming > 20 ? 'look' : this.calm ? 'hang' : `hang${Math.floor(time * 1.7) % 2}`, x, y, face, tilt }, secs, time, this.calm);
+    if (this.pal.shown) { this.pal.toward(x - 30 * face, y + 30, secs, 12); this.pal.update(secs, time, this.calm, face, coming > 20 ? undefined : { x: x - 5 * face, y: y - 18 }); }
+    this.aim(secs, false, look);
+    this.remember();
+    this.draw(1, secs, true);
+    this.balloon.setVisible(true).setPosition(x + 6 - coming * 0.4, y - 72 - coming).setScale(1 / RES).setAlpha(1).setAngle(tilt * 50);
+    this.glow.setVisible(true).setPosition(x + 6, y - 72);
+    if (!this.calm && Math.random() < secs * 8) this.fx.spark(x, y - 10, 1);
+  }
+  giveWay(id: string): void {
+    const b = this.sim.state.blocks.find((q) => q.id === id);
+    if (!b || b.dropping) return;
+    b.dropping = true;
+    this.fx.crumble(b.x, b.y, b.w);
+    this.host.audio.play('drop');
   }
   // nobody may miss what the water shows
   private toWater(done: () => void): void {
@@ -830,7 +862,7 @@ export class RoomScene extends Phaser.Scene {
     });
     for (const w of this.wheels) w.draw(w.g, this.sim.state.tick);
     for (const pic of this.pictures) {
-      const near = Math.abs(p.x + PLAYER.w / 2 - pic.x) < 85 && Math.abs(p.y + PLAYER.h - pic.y) < 90;
+      const near = Math.abs(p.x + PLAYER.w / 2 - pic.x) < (this.mode === 'flying' ? 190 : 85) && Math.abs(p.y + PLAYER.h - pic.y) < (this.mode === 'flying' ? 160 : 90);
       pic.near += ((near ? 1 : 0) - pic.near) * (1 - Math.exp(-secs * 5));
       const size = 0.62 + pic.near * 0.58, turn = calm ? 0 : Math.sin(time * 0.9 + pic.x) * 0.02 * (1 - pic.near * 0.7);
       pic.img.setScale(size / RES).setRotation(turn);

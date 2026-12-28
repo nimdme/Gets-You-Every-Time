@@ -1,5 +1,5 @@
 import Phaser from 'phaser';
-import { PAPER, RES, seeded, sketch } from '../art/textures.ts';
+import { NOW, PAPER, RES, seeded, sketch, WALK_FRAMES } from '../art/textures.ts';
 import type { LineId } from '../content/story.ts';
 import { Film, ramp } from './Film.ts';
 import type { RoomScene } from './RoomScene.ts';
@@ -120,10 +120,13 @@ export function intro(s: RoomScene, done: () => void): Film {
 }
 
 // The dark room with the chair, the drawing and the door. The last scene goes back to it.
-export function opening(s: RoomScene): (t: number, secs: number, ox: number, oy: number) => void {
+// today: it is plain by then who was asking for the story, so the old man himself sits there, and Wren takes him along
+export function opening(s: RoomScene, today = false): (t: number, secs: number, ox: number, oy: number) => void {
   const { audio } = s.host, { hero, balloon, stage, keepsake, paperGlow } = s;
   const dust = seeded(31), specks = Array.from({ length: 34 }, () => [dust(), dust(), dust()] as const);
   let drawn = 0, scratch = 0;
+  const both = today ? s.add.image(0, 0, 'now.sit').setOrigin(NOW.tomas / NOW.w, NOW.foot / NOW.h).setDepth(62).setVisible(false) : null;
+  if (both) s.world.push(both);
   return room;
   function room(t: number, secs: number, ox: number, oy: number): void {
     const g = stage, calm = s.calm;
@@ -164,6 +167,12 @@ export function opening(s: RoomScene): (t: number, secs: number, ox: number, oy:
     s.glow.setVisible(false);
 
     const walk = Math.max(0, Math.min(1, (t - 12.1) / 1.9));
+    if (both) {
+      const big = 1.24 - walk * 0.3, x = 388 + walk * 196, seen_ = seen * (1 - ramp(t, 14, 14.8));
+      both.setVisible(true).setTexture(`now.${t < 10.2 ? 'sit' : t < 11.2 ? 'take' : t < 12.1 ? 'rise' : walk < 1 ? `walk${Math.floor((walk * 196) / 9) % WALK_FRAMES}` : 'stand'}`)
+        .setPosition(ox + x, oy + 430 - walk * 2).setScale(big / RES, (big * (1 + (calm ? 0 : Math.sin(t * 2.4) * 0.006))) / RES).setAlpha(seen_);
+      return;
+    }
     const frame = t < 11.2 ? 'sit' : t < 12.1 ? 'rest' : walk < 1 ? hero.runFrame() : 'idle';
     hero.update({ frame, x: ox + 385 + walk * 222, y: oy + 429 - walk * 2, face: 1, scale: 1.9 - walk * 0.45, alpha: seen * (1 - ramp(t, 14, 14.8)) }, secs, t, calm);
   }

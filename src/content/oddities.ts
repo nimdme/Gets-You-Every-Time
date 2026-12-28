@@ -40,5 +40,5 @@ export const ODDITIES: Record<string, Oddity> = {
 };
 
 export const HOME: Partial<Record<Item, [x: number, y: number, size: number]>> = {
-  toaster: [836, 399, 0.62], specs: [880, 399, 0.42], kettle: [776, 293, 0.72], pills: [842, 293, 0.72], phone: [176, 403, 0.62], bedlamp: [216, 403, 0.78], slippers: [782, 512, 0.95], stick: [946, 478, 1.05], umbrella: [928, 478, 0.95], sock: [838, 516, 0.6],
+  toaster: [829, 399, 0.62], specs: [806, 293, 0.42], kettle: [766, 293, 0.72], pills: [858, 293, 0.72], phone: [176, 403, 0.62], bedlamp: [216, 403, 0.78], slippers: [782, 512, 0.95], stick: [946, 478, 1.05], umbrella: [928, 478, 0.95], sock: [838, 516, 0.6],
 };
