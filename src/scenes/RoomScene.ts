@@ -17,6 +17,8 @@ import { Effects } from './Effects.ts';
 import { Flight } from './Flight.ts';
 import { Film, ramp } from './Film.ts';
 import { Hero, type HeroLook } from './Hero.ts';
+import { Ride } from './Rides.ts';
+import { Water } from './Water.ts';
 import { Tunnel } from './Tunnel.ts';
 import { build } from '../core/room.ts';
 import { ending, found } from './Ending.ts';
@@ -33,7 +35,6 @@ export type Mode = 'title' | 'film' | 'arrive' | 'play' | 'falling' | 'flying' |
 const RESPAWN = 0.34;
 const ARRIVE = 1.5;
 const LEAVE = 2.3;
-const RIDE = { horse: [20, 80], boat: [10, 150], gondola: [10, 150], duck: [20, 26] } as const;
 // blends between [place, value] pairs
 const along = (list: [number, number][], at: number) => {
   const i = list.findIndex(([x]) => x > at);
@@ -111,6 +112,13 @@ export class RoomScene extends Phaser.Scene {
   private mirrorHero!: Phaser.GameObjects.Image;
   private mirrorBalloon!: Phaser.GameObjects.Image;
   private ripples: Phaser.GameObjects.Graphics | null = null;
+  water: Water | null = null;
+  private rides = new Map<string, Ride>();
+  // what he and Wren are riding on, and how far that has moved them
+  private on: string | null = null;
+  private palOn: string | null = null;
+  private carriedBy = { x: 0, y: 0, turn: 0 };
+  private bubbling = 0;
   private known: number[] = [];
   private wasDry = true;
   private popLine = false;
@@ -210,6 +218,10 @@ export class RoomScene extends Phaser.Scene {
     this.free = this.waitingForThem = false;
     this.flight = null;
     if (this.blown && this.blown !== def.id) this.blown = '';
+    this.rides.clear();
+    this.on = this.palOn = null;
+    this.carriedBy = { x: 0, y: 0, turn: 0 };
+    this.pal.ride = { x: 0, y: 0 };
     this.signs.clear();
     this.fx.calm = this.calm;
     if (def.chapter !== this.backdrop.chapter) {
@@ -259,8 +271,10 @@ export class RoomScene extends Phaser.Scene {
       const shape = blocks.find((s) => s.id === b.id), look = def.looks?.[b.id];
       const view = keep(this.add.container(b.x, b.y).setDepth(b.ghost ? 12 : 2));
       if (look) {
-        const [ox, oy] = RIDE[look], back = def.belts?.some((q) => q.speed < 0 && q.blocks.includes(b.id));
-        view.add(this.add.image(-ox, -oy, look).setOrigin(0).setScale(1 / RES).setFlipX(!!back));
+        const back = def.belts?.some((q) => q.speed < 0 && q.blocks.includes(b.id));
+        let ride = this.rides.get(b.id);
+        if (!ride) this.rides.set(b.id, (ride = new Ride(look, b.w, !!back, this.rides.size)));
+        view.add(ride.view(this));
       } else if (def.words?.[b.id]) {
         const t = this.add.text(b.w / 2, -8, def.words[b.id]!, { fontFamily: 'Rye, Georgia, serif', fontSize: '40px', color: def.chapter === 5 ? '#8a2f3c' : PALETTES[def.chapter]!.trimA, resolution: RES }).setOrigin(0.5, 0);
         t.setScale(b.w / t.width, 0.92);
@@ -299,14 +313,15 @@ export class RoomScene extends Phaser.Scene {
     const wet = def.water !== undefined;
     // ground that goes down into the water has no reflection, and one would give a trick floor away
     const sunk = (b: Block) => !def.looks?.[b.id] && b.y + b.h > def.water! * TILE + 1;
-    this.mirrors = sim.state.blocks.map((b) => (wet && !sunk(b) && !def.unreal?.includes(b.id) ? face(b).setScale(1, -1).setAlpha(0.6).setDepth(0.8) : null));
+    this.mirrors = sim.state.blocks.map((b) => (wet && !sunk(b) && (!def.pool || def.looks?.[b.id]) && !def.unreal?.includes(b.id) ? face(b).setScale(1, -1).setAlpha(0.6).setDepth(0.8) : null));
     this.mirrorHero.setVisible(wet);
     this.mirrorBalloon.setVisible(wet);
     this.ripples = null;
+    this.water = null;
     if (wet) {
       const y = def.water! * TILE;
-      keep(this.add.rectangle(-20, y, cols * TILE + 40, rows * TILE - y + 20, 0x2c3560, 0.86).setOrigin(0).setDepth(0.5));
-      keep(this.add.rectangle(-20, y, cols * TILE + 40, 2, 0xfff1d6, 0.5).setOrigin(0).setDepth(0.6));
+      this.water = new Water(this, keep, y, cols * TILE, rows * TILE + 20, (x) => { const cx = Math.floor(x / TILE), cy = Math.floor(def.water!); return cx < 0 || cx >= cols || !!solid[cy]?.[cx] || plain.some((b) => cx >= b.x && cx < b.x + b.w && cy >= b.y && cy < b.y + b.h); }, (loud) => { if (this.mode !== 'title' && Math.random() < 0.3 + loud * 0.5) this.host.audio.play('plip'); });
+      this.water.calm = this.calm;
       this.ripples = keep(this.add.graphics().setDepth(0.9));
     }
     this.decoyViews = (def.decoys ?? []).map((d) => keep(this.add.image((d.x + 0.5) * TILE, (d.y + 0.5) * TILE, 'balloon').setOrigin(0.5, 0.23).setDepth(5)));
@@ -375,6 +390,7 @@ export class RoomScene extends Phaser.Scene {
     const p = sim.state.player;
     this.hero.settle(p.x + PLAYER.w / 2, p.y + PLAYER.h);
     this.hero.setVisible(true);
+    this.hero.img.clearTint();
     this.pal.show(!!def.companion);
     this.pal.alpha(1);
     this.pal.place(p.x + PLAYER.w / 2 - BESIDE, p.y + PLAYER.h);
@@ -521,6 +537,7 @@ export class RoomScene extends Phaser.Scene {
         const input = this.awaited || this.waitingForThem ? NO_INPUT : this.script ? (this.script.shift() ?? NO_INPUT) : held;
         this.sim.step(input);
         for (const e of this.sim.events) this.react(e);
+        this.mount();
         this.watchIdle(input);
       }
       if (this.mode === 'play' && this.awaited && bothOverStillWater(this)) reflection(this, () => { this.awaited = false; this.mode = 'play'; });
@@ -708,10 +725,10 @@ export class RoomScene extends Phaser.Scene {
       case 'focus': if (this.host.told.has(e.line as LineId)) this.shade(e.block, 0.55); else held(this, e.block, e.line as LineId, () => { this.mode = 'play'; }); return;
       case 'sign': this.signs.get(e.sign)?.setText(e.text); return;
       case 'land': {
+        this.landed_ = e.speed;
         if (e.speed < 90) return;
         const power = Phaser.Math.Clamp((e.speed - 250) / (MOVE.maxFall - 250), 0, 1);
         this.hero.kick(0.25 + power * 0.9);
-        if (p.on && this.sim.def.looks?.[p.on] === 'duck') audio.play('quack');
         this.crouch = 0.05 + power * 0.22;
         this.fx.land(x, y, power);
         if (power > 0.55) { shake(170, 0.003 + power * 0.006); this.host.buzz('thud'); audio.play('crash'); } else audio.play('land');
@@ -808,6 +825,8 @@ export class RoomScene extends Phaser.Scene {
       } else if (this.crouch > 0) look.frame = 'crouch';
       else if (this.stillFor > 6) look.frame = 'sit';
       else if (this.stillFor > 2.5) look.frame = 'rest';
+      const c = this.carriedBy;
+      look.x += c.x; look.y += c.y; look.tilt = (look.tilt ?? 0) + c.turn;
       const saved = this.sim.state.rescue;
       if (saved) { look.frame = 'hang'; look.tilt = calm ? 0 : Math.sin(saved.t * 0.13) * 0.16 * (1 - saved.t / saved.n); }
       this.hero.update(look, secs, time, calm);
@@ -826,6 +845,7 @@ export class RoomScene extends Phaser.Scene {
       if (this.sim.def.endless) this.balloon.setVisible(false);
       if (b.tween && !calm && Math.random() < secs * 30) this.fx.spark(bx, by + 24, 1);
     }
+    this.ridden(secs, time, calm);
     this.hazards.draw(this.sim, k, secs, time, calm);
     this.shout(secs, time, calm);
     blocks.forEach((s: Block, i) => {
@@ -836,7 +856,6 @@ export class RoomScene extends Phaser.Scene {
       // ground that goes takes a while to work out which way
       if (s.dropping && !calm) v.setRotation((i % 2 ? -1 : 1) * Math.min(0.24, s.vy / 3400));
       else if (!def.looks?.[s.id]) v.setRotation(0);
-      if (def.looks?.[s.id] && !calm) v.setRotation(Math.sin(time * 1.7 + i) * 0.025);
       const belt = def.belts?.find((q) => q.blocks.includes(s.id));
       if (belt) v.setAlpha(Phaser.Math.Clamp(Math.min(s.x - belt.from * TILE, belt.to * TILE - s.x) / 26, 0, 1));
       const blink = def.blinks && !s.dropping && this.mode !== 'film' ? this.sim.blinkAt(s.id) : null;
@@ -846,7 +865,13 @@ export class RoomScene extends Phaser.Scene {
         this.known[i] = Math.max(0, Math.min(1, this.known[i]! + (seen ? secs * 6 : -secs * 0.5)));
         v.setAlpha(this.known[i]!);
       }
-      this.mirrors[i]?.setPosition(v.x, 2 * (def.water ?? 0) * TILE - v.y);
+      if (jumped) this.rides.get(s.id)?.forget();
+      this.mirrors[i]?.setPosition(v.x, 2 * (def.water ?? 0) * TILE - v.y).setAlpha(0.6 * (def.looks?.[s.id] ? v.alpha : 1));
+      if (s.dropping && this.water) {
+        // whatever falls in makes a splash of its own size
+        const line = this.water.y, foot = (q: Point) => q.y + (q.y > line - s.h ? 0 : s.h);
+        if (foot(was) < line && foot(s) >= line) { this.water.splash(s.x + s.w / 2, Math.min(1, 0.45 + s.w / 300), 0, s.w / 2); if (Math.abs(s.x - this.view.x) < 620) this.host.audio.play('splash'); }
+      }
       // once it sinks there is nothing left to reflect, or the reflection would come up out of the water
       if (s.dropping && s.y + s.h > (def.water ?? 0) * TILE) this.mirrors[i]?.setVisible(false);
     });
@@ -960,6 +985,50 @@ export class RoomScene extends Phaser.Scene {
     this.mirrorLight.setVisible(on).setPosition((img.x + kidX) / 2, 2 * y - Math.max(img.y, pal.y) + 48).setScale(3.4 / RES, 2.6 / RES).setAlpha(this.truth * 0.9);
   }
 
+  // He has got on something, or off it. Only for show
+  private mount(): void {
+    const { player: p, blocks } = this.sim.state, { audio } = this.host, now = p.grounded && p.on && this.rides.has(p.on) ? p.on : null;
+    const middle = (id: string) => { const b = blocks.find((q) => q.id === id)!; return b.x + b.w / 2; }, x = p.x + PLAYER.w / 2;
+    if (now === this.on) { if (now) this.rides.get(now)!.stay(x - middle(now)); return; }
+    if (this.on) {
+      const ride = this.rides.get(this.on)!, mid = middle(this.on), jumped = p.vy < -60;
+      ride.leave(x - mid, p.vx, jumped);
+      if (jumped) this.stir(this.on, 0.28);
+      if (ride.look === 'duck' && jumped) audio.play('flap'); else if (ride.look === 'horse' && jumped) audio.play('clop'); else if (jumped) audio.play('creak');
+    }
+    this.on = now;
+    if (!now) return;
+    const ride = this.rides.get(now)!, mid = middle(now), hard = ride.land(this.landed_, x - mid, p.vx);
+    this.stir(now, 0.25 + 0.75 * hard);
+    if (ride.look === 'duck') { audio.play('quack'); if (hard > 0.4) { audio.play('flap'); this.fx.feathers(mid - 6, p.y + PLAYER.h, Math.round(2 + hard * 5)); } }
+    else if (ride.look === 'horse') { audio.play('clop'); this.fx.spark(mid, p.y + PLAYER.h + 4, Math.round(3 + hard * 5)); }
+    else audio.play('creak');
+  }
+  private landed_ = 0;
+  // does it lie in the water?
+  private afloat(b: Block): boolean { return !!this.water && this.sim.def.looks?.[b.id] === 'duck' && Math.abs(b.y + 34 - this.water.y) < 26; }
+  private stir(id: string, power: number): void {
+    const b = this.sim.state.blocks.find((q) => q.id === id)!;
+    if (!this.water || !this.afloat(b)) return;
+    this.water.slosh(b.x + b.w / 2, this.rides.get(id)!.half, power);
+    this.host.audio.play('plop');
+  }
+  private ridden(secs: number, time: number, calm: boolean): void {
+    if (!this.rides.size) return;
+    const { blocks, player: p } = this.sim.state, { hero, pal } = this, { feet } = pal, wrens = pal.shown && feet.on && !feet.hop && this.rides.has(feet.on) ? feet.on : null;
+    const mid = (id: string) => { const b = blocks.find((q) => q.id === id)!; return b.x + b.w / 2; };
+    if (wrens !== this.palOn && this.mode === 'play') {
+      if (this.palOn) this.rides.get(this.palOn)!.leave(pal.x - mid(this.palOn), 0, false);
+      if (wrens) { this.rides.get(wrens)!.land(300, pal.x - mid(wrens), 0, 0.7); this.stir(wrens, 0.3); }
+      this.palOn = wrens;
+    }
+    for (const b of blocks) { const ride = this.rides.get(b.id); if (ride && Math.abs(b.x - this.view.x) < 760) ride.update(secs, time, calm, { x: hero.img.x - b.x - b.w / 2, y: hero.img.y - 24 - b.y }); }
+    const under = this.on ? this.rides.get(this.on)! : null, c = this.carriedBy, fade = Math.exp(-secs * 13), off = under ? p.x + PLAYER.w / 2 - mid(this.on!) : 0;
+    Object.assign(c, under ? { x: under.x, y: under.y + off * Math.sin(under.turn), turn: under.turn * 0.8 } : { x: c.x * fade, y: c.y * fade, turn: c.turn * fade });
+    const hers = wrens ? this.rides.get(wrens)! : null, r = pal.ride;
+    Object.assign(r, hers ? { x: hers.x, y: hers.y + (pal.x - mid(wrens!)) * Math.sin(hers.turn) } : { x: r.x * fade, y: r.y * fade });
+  }
+
   private drawWater(time: number, secs: number): void {
     const y = this.sim.def.water! * TILE, { img } = this.hero, calm = this.calm;
     const wobble = calm ? 0 : Math.sin(time * 3) * 0.02;
@@ -969,6 +1038,8 @@ export class RoomScene extends Phaser.Scene {
       this.mirrorPal.setTexture(`tall.${this.pal.frame}`).setOrigin(0.5, TALL.foot / TALL.h).setPosition(this.pal.x, 2 * y - this.pal.y).setScale(this.pal.img.scaleX, -this.pal.img.scaleY).setAlpha(this.pal.y < y ? 0.62 * (1 - this.truth) : 0).setVisible(this.pal.shown);
       this.drawTruth(y, secs);
     } else this.mirrorHero.setOrigin(0.5, 58 / 62);
+    // the reflections ride on the waves as well
+    this.mirrorHero.y += this.water!.level(img.x) * 0.6;
     this.mirrorBalloon.setPosition(this.balloon.x, 2 * y - this.balloon.y).setScale(1 / RES, -1 / RES).setAlpha(0.55).setVisible(this.balloon.visible && this.balloon.y < y);
     const g = this.ripples!.clear();
     for (let i = 0; i < 26; i++) {
@@ -976,8 +1047,25 @@ export class RoomScene extends Phaser.Scene {
       const x = this.left + ((((i * 167 + drift) % 1080) + 1080) % 1080) - 60;
       g.lineStyle(1.4, 0xfff1d6, (0.05 + 0.09 * Math.abs(Math.sin(time * 0.8 + i))) * (1 - 0.8 * this.still)).lineBetween(x, y + 9 + row * 17, x + w, y + 9 + row * 17);
     }
-    const p = this.sim.state.player, dry = p.y + PLAYER.h < y + 6;
-    if (this.wasDry && !dry && this.mode === 'play') { this.fx.splash(p.x + PLAYER.w / 2, y); this.host.audio.play('splash'); }
+    const p = this.sim.state.player, water = this.water!, px = p.x + PLAYER.w / 2, foot = p.y + PLAYER.h, dry = foot < y + 6, live = this.mode === 'play' || this.mode === 'falling';
+    if (this.wasDry && !dry && this.mode === 'play') {
+      water.splash(px, Math.min(1, 0.4 + p.vy / 900), p.vx);
+      this.host.audio.play('splash'); this.host.buzz('spring'); this.quake(110, 0.004);
+    }
+    // going down: he turns dim and blue, and leaves bubbles
+    const deep = live && !this.knock ? Math.max(0, Math.min(1, (foot - y - 8) / 60)) : 0;
+    img.setTint(deep ? Phaser.Display.Color.GetColor(255 - 150 * deep, 255 - 130 * deep, 255 - 45 * deep) : 0xffffff);
+    if (deep) { img.setAlpha(1 - 0.72 * deep); if (this.mode === 'play' && (this.bubbling -= secs) < 0) { this.bubbling = 0.045; water.gulp(px, 1, 7, p.y); } }
+    // close above it with his coat open: the air draws a line in the water
+    if (this.mode === 'play' && p.gliding && dry && y - foot < 46 && Math.abs(p.vx) > 40 && (this.bubbling -= secs) < 0) { this.bubbling = 0.05; water.spray(px, Math.sign(p.vx)); }
+    const floats = this.sim.state.blocks.flatMap((b, i) => {
+      if (!this.afloat(b) || Math.abs(b.x - this.view.x) > 640) return [];
+      const v = this.blockViews[i]!, ride = this.rides.get(b.id)!, moved = b.x - (this.prev.blocks[i]?.x ?? b.x);
+      // a wave runs ahead of it, and now and then a drop falls from its tail
+      if (Math.abs(moved) > 0.2 && Math.abs(moved) < 6) water.push(b.x + b.w / 2 + Math.sign(moved) * ride.half, -0.1, 14);
+      return [{ x: v.x + b.w / 2, half: ride.half, alpha: v.alpha }];
+    });
+    water.update(secs, time, this.left, this.still, floats);
     this.wasDry = dry;
   }
 }

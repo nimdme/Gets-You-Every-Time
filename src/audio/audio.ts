@@ -275,7 +275,7 @@ export class Audio {
     this.lastChime = at;
     sing(this.ctx, this.music, 'box', notes[(i * 2) % notes.length]!, at, 0.5, 0.17);
   }
-  play(name: 'tick' | 'tock' | 'whoosh' | 'bonk' | 'twang' | 'drum' | 'turn' | 'coat' | 'wind' | 'caught' | 'tumble' | 'crayon' | 'rain' | 'whistle' | 'burst' | 'paper' | 'pop' | 'bell' | 'quack' | 'splash' | 'glide' | 'lantern' | 'bench' | 'crash' | 'door' | 'curtain' | 'jump' | 'land' | 'drop' | 'slide' | 'fall' | 'spring' | 'shove' | 'balloon' | 'done'): void {
+  play(name: 'plip' | 'plop' | 'flap' | 'clop' | 'creak' | 'tick' | 'tock' | 'whoosh' | 'bonk' | 'twang' | 'drum' | 'turn' | 'coat' | 'wind' | 'caught' | 'tumble' | 'crayon' | 'rain' | 'whistle' | 'burst' | 'paper' | 'pop' | 'bell' | 'quack' | 'splash' | 'glide' | 'lantern' | 'bench' | 'crash' | 'door' | 'curtain' | 'jump' | 'land' | 'drop' | 'slide' | 'fall' | 'spring' | 'shove' | 'balloon' | 'done'): void {
     if (this.ctx?.state !== 'running') return;
     const now = this.ctx.currentTime, notes = this.chord();
     if (['done', 'bell', 'burst', 'crash', 'shove'].includes(name)) this.duck();
@@ -295,7 +295,12 @@ export class Audio {
       case 'pop': this.sweep(520, 110, 0.09, 0.45, 'triangle'); this.hiss(now, 0.05, 1700, 0.9, this.sound); break;
       case 'bell': [notes[3]!, notes[4]!, notes[5]!].forEach((m) => this.sweep(hz(m), hz(m), 1.5, 0.11, 'sine', 0.28)); break;
       case 'quack': this.sweep(420, 250, 0.13, 0.1, 'sawtooth'); break;
-      case 'splash': this.hiss(now, 0.4, 700, 0.8, this.sound); break;
+      case 'splash': this.hiss(now, 0.16, 420, 1, this.sound); this.hiss(now + 0.03, 0.55, 900, 0.75, this.sound); this.hiss(now + 0.12, 0.7, 2600, 0.22, this.sound); this.sweep(210, 58, 0.24, 0.45); this.sweep(260, 640, 0.11, 0.12, 'sine', 0.24); this.sweep(340, 820, 0.09, 0.08, 'sine', 0.36); break;
+      case 'plop': this.hiss(now, 0.24, 760, 0.42, this.sound); this.sweep(250, 520, 0.1, 0.16, 'sine', 0.03); break;
+      case 'plip': { const up = 620 + Math.random() * 700; this.sweep(up, up * 1.7, 0.05, 0.028); break; }
+      case 'flap': for (let i = 0; i < 4; i++) this.hiss(now + i * 0.075, 0.05, 520 + (i % 2) * 260, 0.3, this.sound); break;
+      case 'clop': this.sweep(760, 420, 0.05, 0.2, 'triangle'); this.sweep(620, 360, 0.05, 0.16, 'triangle', 0.09); break;
+      case 'creak': for (let i = 0; i < 5; i++) this.sweep(210 + i * 16, 190 + i * 20, 0.05, 0.05, 'sawtooth', i * 0.055); break;
       case 'glide': this.hiss(now, 0.35, 650, 0.35, this.sound); break;
       case 'lantern': [notes[1]!, notes[2]!, notes[3]!].forEach((m, i) => this.sweep(hz(m), hz(m), 0.45, 0.16, 'sine', i * 0.06)); break;
       case 'bench': this.sweep(hz(notes[0]!), hz(notes[0]!), 0.6, 0.14); this.sweep(hz(notes[1]!), hz(notes[1]!), 0.7, 0.12, 'sine', 0.12); break;

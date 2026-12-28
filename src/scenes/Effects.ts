@@ -13,6 +13,7 @@ export class Effects {
   private sparks: Emitter;
   private bits: Emitter;
   private motes: Emitter;
+  private down: Emitter;
   private moteWait = 0;
   private rockets: Emitter[];
 
@@ -41,6 +42,10 @@ export class Effects {
       speed: { min: 60, max: 210 }, lifespan: { min: 900, max: 1900 }, scale: { start: 0.3, end: 0.02 }, alpha: { start: 1, end: 0 },
       gravityY: 70, tint, emitting: false,
     }).setDepth(-29));
+    this.down = scene.add.particles(0, 0, 'scrap', {
+      speedX: { min: -70, max: 70 }, speedY: { min: -130, max: -40 }, gravityY: 90, lifespan: { min: 900, max: 1600 },
+      scaleX: { start: 0.8, end: 0.5 }, scaleY: { start: 0.42, end: 0.3 }, alpha: { start: 1, end: 0 }, rotate: { min: -200, max: 200 }, tint: [0xf2c14e, 0xffe08a], emitting: false,
+    }).setDepth(11);
     this.motes = scene.add.particles(0, 0, 'puff', {
       speedX: { min: -16, max: 10 }, speedY: { min: -16, max: -5 }, lifespan: 5200, scale: { min: 0.1, max: 0.24 },
       alpha: { values: [0, 0.75, 0.5, 0] }, tint: 0xffe3a8, emitting: false,
@@ -51,10 +56,6 @@ export class Effects {
     const e = this.rockets[colour % this.rockets.length]!;
     e.explode(this.n(46), x, y);
     e.explode(this.n(20), x + 4, y - 3);
-  }
-  splash(x: number, y: number): void {
-    this.left.explode(this.n(7), x - 4, y); this.right.explode(this.n(7), x + 4, y); this.sparks.explode(this.n(8), x, y - 4);
-    this.ring(x, y, 0.9, 0.6);
   }
   private n(count: number): number { return this.calm ? Math.ceil(count / 3) : count; }
   ring(x: number, y: number, size: number, tall = 1): void {
@@ -79,6 +80,7 @@ export class Effects {
   confetti(x: number, y: number, count: number): void { this.scraps.explode(this.n(count), x, y); }
   // splinters and bits of floor
   chips(x: number, y: number, count: number): void { this.bits.explode(this.n(count), x, y); }
+  feathers(x: number, y: number, count: number): void { if (!this.calm) this.down.explode(count, x, y); }
   spark(x: number, y: number, count: number): void { this.sparks.explode(this.n(count), x, y); }
 
   steam(x: number, y: number, w: number, h: number, speed: number): Emitter {

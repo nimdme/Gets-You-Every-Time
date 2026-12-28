@@ -21,7 +21,7 @@ export class Follower {
   walking = false;
   hop: Hop | null = null;
   private speed = 0;
-  private on: string | null = null;
+  on: string | null = null;
   private block = { x: 0, y: 0 };
   // how long the player has been standing somewhere else, in seconds
   private apart = 0;

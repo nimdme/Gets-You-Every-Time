@@ -163,6 +163,38 @@ test('whatever can knock him over can be seen', async ({ page }) => {
   }
 });
 
+test('a duck gives way under him, makes waves and settles, and the rules never notice', async ({ page }) => {
+  await open(page, { room: nr('ducks'), attempt: 1, floated: true });
+  await enter(page, 'Continue');
+  const seen = await page.evaluate(() => {
+    const s = window.__game.scene as any;
+    s.game.loop.stop();
+    let clock = performance.now();
+    const step = (n: number, each = () => {}) => { for (let i = 0; i < n; i++) { clock += 1000 / 60; s.game.scene.update(clock, 1000 / 60); each(); } };
+    for (let i = 0; i < 300 && s.mode !== 'play'; i++) step(1);
+    // corks would only knock him off
+    s.sim.state.tick = 0;
+    const b = s.sim.state.blocks.find((q: any) => q.id === 'c'), p = s.sim.state.player, ride = s.rides.get('c'), high = () => Math.max(...[...s.water.h].map(Math.abs));
+    s.script = Array.from({ length: 2000 }, () => ({ left: false, right: false, jump: false }));
+    Object.assign(p, { x: b.x + 26, y: b.y - 110, vx: 0, vy: 200, grounded: false });
+    let dip = 0, wave = 0, off = 0, on = false;
+    step(50, () => { dip = Math.max(dip, ride.y); wave = Math.max(wave, high()); on ||= p.on === 'c'; if (p.on === 'c') off = Math.max(off, Math.abs(p.y + 28 - b.y)); });
+    const drawn = s.hero.img.y - 1 - p.y - 28 - ride.y;
+    // and off into the water
+    Object.assign(p, { x: b.x + b.w + 20, y: b.y - 10, vx: 0, vy: 420, grounded: false });
+    let drops = 0;
+    step(12, () => { drops = Math.max(drops, s.water.drops.length); });
+    return { on, dip, wave, off, drawn: Math.abs(drawn), drops };
+  });
+  expect(seen.on).toBe(true);
+  expect(seen.dip).toBeGreaterThan(5);
+  expect(seen.wave).toBeGreaterThan(3);
+  // where he stands in the rules has not moved, but he is drawn with the duck
+  expect(seen.off).toBeLessThan(0.01);
+  expect(seen.drawn).toBeLessThan(3);
+  expect(seen.drops).toBeGreaterThan(8);
+});
+
 test('a new room is never seen before it has been drawn', async ({ page }) => {
   await open(page, { room: nr('shy-gap'), attempt: 1, falls: 1 });
   await enter(page, 'Continue');

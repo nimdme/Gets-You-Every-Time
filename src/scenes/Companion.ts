@@ -17,6 +17,8 @@ export class Companion {
   x = 0;
   y = 0;
   frame = 'idle';
+  // how what they stand on has moved, see Rides.ts
+  ride = { x: 0, y: 0 };
   shown = false;
 
   constructor(scene: Phaser.Scene) {
@@ -52,9 +54,9 @@ export class Companion {
     const moving = Math.abs(step) > secs * 18;
     this.frame = hand ? 'reach' : hop ? 'walk2' : moving ? `walk${Math.floor((this.walked / STRIDE) * WALK_FRAMES) % WALK_FRAMES}` : 'idle';
     const breathe = calm ? 0 : Math.sin(time * 1.9) * 0.008, pull = hand?.pull ?? 0;
-    this.img.setTexture(`tall.${this.frame}`).setPosition(this.x, this.y + 1).setScale((flat * SIZE) / RES, (SIZE * (1 + breathe)) / RES).setRotation(hop ? face * 0.06 : -face * 0.13 * pull);
+    this.img.setTexture(`tall.${this.frame}`).setPosition(this.x + this.ride.x, this.y + this.ride.y + 1).setScale((flat * SIZE) / RES, (SIZE * (1 + breathe)) / RES).setRotation(hop ? face * 0.06 : -face * 0.13 * pull);
     const swing = calm ? 0 : Math.sin(time * 2.2) * 0.1 + (moving ? Math.sin(this.walked * 0.12) * 0.14 : 0);
-    this.lamp.setPosition(this.x + (hand ? -face * 13 : flat * 21) * SIZE, this.y - 50 * SIZE).setRotation(swing);
+    this.lamp.setPosition(this.x + this.ride.x + (hand ? -face * 13 : flat * 21) * SIZE, this.y + this.ride.y - 50 * SIZE).setRotation(swing);
     this.glow.setPosition(this.lamp.x, this.lamp.y + 12);
     this.arm.clear();
     if (!hand) return;

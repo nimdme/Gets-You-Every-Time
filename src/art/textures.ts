@@ -868,34 +868,37 @@ function scenery(add: Add, at: (n: string) => string, p: Palette) {
     c.strokeStyle = PALETTES[2]!.near; const q = seeded(9);
     for (let i = 0; i < 15; i++) { c.lineWidth = 1.2 + q(); const x = 8 + q() * 44; c.beginPath(); c.moveTo(x, 26); c.quadraticCurveTo(x, 16, x + (q() - 0.4) * 16, 4 + q() * 11); c.stroke(); }
   });
-  add('duck', 100, 76, (c) => {
-    c.strokeStyle = '#8d93a8'; c.lineWidth = 4; c.beginPath(); c.moveTo(50, 50); c.lineTo(50, 76); c.stroke();
-    c.fillStyle = '#f2c14e'; c.beginPath(); c.moveTo(20, 26); c.lineTo(80, 26); c.quadraticCurveTo(84, 58, 52, 60); c.quadraticCurveTo(16, 60, 8, 22); c.quadraticCurveTo(14, 28, 20, 26); c.fill();
-    c.beginPath(); c.arc(86, 17, 12, 0, 7); c.fill(); c.fillRect(74, 18, 12, 18);
-    c.fillStyle = '#d9772b'; c.beginPath(); c.moveTo(96, 14); c.lineTo(100, 19); c.lineTo(95, 23); c.fill();
-    c.fillStyle = '#d9a032'; c.beginPath(); c.ellipse(46, 42, 17, 9, 0.15, 0, 7); c.fill();
-    c.fillStyle = 'rgba(255,255,255,.45)'; c.fillRect(20, 26, 58, 2.5);
-    c.fillStyle = p.ink; c.beginPath(); c.arc(89, 14, 2, 0, 7); c.fill();
+  // The rides in their parts, see Rides.ts. Each is drawn round the middle of its back, where he stands
+  add('duck.body', 100, 62, (c) => {
+    c.fillStyle = '#f2c14e'; c.beginPath(); c.moveTo(20, 14); c.lineTo(80, 14); c.quadraticCurveTo(88, 26, 84, 38); c.quadraticCurveTo(76, 57, 50, 57); c.quadraticCurveTo(16, 56, 6, 8); c.quadraticCurveTo(13, 16, 20, 14); c.fill();
+    c.fillStyle = 'rgba(150,80,20,.2)'; c.beginPath(); c.moveTo(12, 30); c.quadraticCurveTo(44, 50, 86, 32); c.quadraticCurveTo(78, 57, 50, 57); c.quadraticCurveTo(22, 56, 12, 30); c.fill();
+    c.fillStyle = 'rgba(255,255,255,.45)'; c.fillRect(20, 14, 58, 2.5);
   });
+  for (const open of [false, true]) add(`duck.head${open ? '.open' : ''}`, 44, 48, (c) => {
+    c.fillStyle = '#f2c14e'; c.beginPath(); c.arc(20, 15, 12, 0, 7); c.fill(); c.beginPath(); c.moveTo(8.5, 17); c.quadraticCurveTo(9, 34, 4, 46); c.lineTo(26, 46); c.quadraticCurveTo(23, 34, 30, 22); c.fill();
+    c.fillStyle = '#d9772b';
+    if (open) { c.beginPath(); c.moveTo(29, 11); c.quadraticCurveTo(38, 4, 43, 5); c.quadraticCurveTo(38, 13, 31, 16); c.fill(); c.beginPath(); c.moveTo(29, 17); c.quadraticCurveTo(37, 19, 40, 26); c.quadraticCurveTo(31, 27, 27, 22); c.fill(); }
+    else { c.beginPath(); c.moveTo(29, 11); c.quadraticCurveTo(38, 13, 42, 17); c.quadraticCurveTo(36, 22, 29, 20); c.fill(); }
+    if (open) { c.strokeStyle = p.ink; c.lineWidth = 1.9; c.beginPath(); c.moveTo(20, 9); c.lineTo(24.5, 12); c.lineTo(20, 15); c.stroke(); } else { c.fillStyle = p.ink; c.beginPath(); c.arc(23, 12, 2.1, 0, 7); c.fill(); }
+  });
+  add('duck.wing', 42, 26, (c) => { c.fillStyle = '#d9a032'; c.beginPath(); c.moveTo(38, 5); c.quadraticCurveTo(22, -1, 8, 6); c.quadraticCurveTo(0, 9, 1, 14); c.lineTo(9, 14); c.lineTo(8, 19); c.lineTo(17, 18); c.lineTo(18, 23); c.quadraticCurveTo(38, 21, 38, 5); c.fill(); });
+  add('horse.pole', 8, 92, (c) => { const g = c.createLinearGradient(0, 0, 0, 88); g.addColorStop(0, 'rgba(255,223,154,0)'); g.addColorStop(1, p.light); c.strokeStyle = g; c.lineWidth = 4; c.beginPath(); c.moveTo(4, 2); c.lineTo(4, 90); c.stroke(); });
+  add('horse.body', 80, 40, (c) => {
+    c.fillStyle = p.trimA; c.beginPath(); c.moveTo(12, 10); c.quadraticCurveTo(40, 16, 68, 9); c.quadraticCurveTo(74, 24, 60, 34); c.lineTo(22, 34); c.quadraticCurveTo(8, 30, 12, 10); c.fill();
+    c.fillStyle = p.trimB; c.beginPath(); c.roundRect(10, 6, 60, 12, 5); c.fill(); c.fillStyle = 'rgba(255,255,255,.35)'; c.fillRect(12, 6, 56, 2);
+  });
+  add('horse.head', 44, 40, (c) => {
+    c.fillStyle = p.trimA; c.beginPath(); c.moveTo(1, 26); c.quadraticCurveTo(9, 14, 17, 6); c.lineTo(20, 1); c.lineTo(23, 7); c.lineTo(33, 17); c.quadraticCurveTo(33, 25, 24, 22); c.quadraticCurveTo(22, 34, 14, 40); c.lineTo(2, 38); c.fill();
+    c.strokeStyle = p.trimB; c.lineWidth = 5; c.beginPath(); c.moveTo(15, 7); c.quadraticCurveTo(6, 15, 4, 25); c.stroke();
+    c.fillStyle = p.ink; c.beginPath(); c.arc(23.5, 13.5, 1.6, 0, 7); c.fill();
+  });
+  add('horse.tail', 26, 34, (c) => { c.strokeStyle = p.trimB; c.lineWidth = 5; c.beginPath(); c.moveTo(21, 4); c.quadraticCurveTo(6, 9, 9, 29); c.stroke(); });
+  add('horse.leg', 14, 32, (c) => { c.strokeStyle = p.trimA; c.lineWidth = 6; c.beginPath(); c.moveTo(7, 4); c.lineTo(7, 25); c.stroke(); c.strokeStyle = p.trimB; c.lineCap = 'butt'; c.beginPath(); c.moveTo(7, 24); c.lineTo(7, 29); c.stroke(); });
   add('striker', 60, 300, (c, w, h) => {
     c.fillStyle = PALETTES[2]!.near; c.fillRect(20, 30, 20, h); c.fillStyle = PALETTES[2]!.trimA; c.fillRect(26, 44, 8, h);
     c.fillStyle = PALETTES[2]!.trimB; for (let y = 60; y < h; y += 28) c.fillRect(20, y, 20, 4);
     c.fillStyle = '#f2c14e'; c.beginPath(); c.arc(30, 26, 15, Math.PI, 0); c.lineTo(48, 32); c.lineTo(12, 32); c.fill(); c.beginPath(); c.arc(30, 35, 4, 0, 7); c.fill();
     c.fillStyle = p.trimB; c.fillRect(w / 2 - 6, h - 26, 12, 8);
-  });
-  add('horse', 100, 150, (c) => {
-    const g = c.createLinearGradient(0, 0, 0, 90); g.addColorStop(0, 'rgba(255,223,154,0)'); g.addColorStop(1, p.light);
-    c.strokeStyle = g; c.lineWidth = 4; c.beginPath(); c.moveTo(50, 0); c.lineTo(50, 90); c.stroke();
-    c.fillStyle = p.trimA;
-    c.beginPath(); c.moveTo(22, 84); c.quadraticCurveTo(50, 92, 72, 82); c.quadraticCurveTo(78, 72, 84, 66); c.lineTo(97, 78); c.quadraticCurveTo(96, 85, 88, 82);
-    c.quadraticCurveTo(84, 104, 70, 108); c.lineTo(32, 108); c.quadraticCurveTo(18, 104, 22, 84); c.fill();
-    c.strokeStyle = p.trimA; c.lineWidth = 6;
-    for (const [a, b, d, e] of [[32, 104, 20, 124], [38, 106, 44, 128], [66, 106, 84, 118], [60, 106, 58, 130]] as const) { c.beginPath(); c.moveTo(a, b); c.lineTo(d, e); c.stroke(); }
-    c.strokeStyle = p.trimB; c.lineWidth = 5; c.beginPath(); c.moveTo(22, 86); c.quadraticCurveTo(8, 92, 12, 110); c.stroke();
-    c.beginPath(); c.moveTo(80, 68); c.lineTo(72, 84); c.stroke();
-    c.fillStyle = p.trimB; c.beginPath(); c.roundRect(20, 80, 60, 12, 5); c.fill();
-    c.fillStyle = 'rgba(255,255,255,.35)'; c.fillRect(22, 80, 56, 2);
-    c.fillStyle = p.ink; c.beginPath(); c.arc(88, 75, 1.6, 0, 7); c.fill();
   });
   for (const [name, body, trim] of [['boat', p.trimB, p.trimA], ['gondola', p.near, p.trimB]] as const) {
     add(name, 110, 190, (c) => {

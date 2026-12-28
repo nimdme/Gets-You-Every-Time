@@ -40,7 +40,7 @@ export const again: RoomDef = {
 };
 
 export const ducks: RoomDef = {
-  id: 'ducks', chapter: 2,
+  id: 'ducks', chapter: 2, water: 14.2, pool: true,
   hazards: [...[0, 0.5].map((phase, i): Hazard => ({ id: `cork${i}`, look: 'ball', x: 27, y: 8.3 + i * 1.6, w: 0.7, h: 0.7, dx: -22, dy: 2, secs: 3, every: 4, phase })), loose('n', 34, 14, 2)],
   map: trick(screens(
     [

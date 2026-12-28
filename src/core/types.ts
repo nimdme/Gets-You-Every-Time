@@ -121,6 +121,8 @@ export interface RoomDef {
   blinks?: Blink[];
   /** the row where the water starts */
   water?: number;
+  /** water that is only there to fall into: nothing but what floats on it has a reflection, or a trick floor would give itself away */
+  pool?: boolean;
   /** the tiles where the reflection changes */
   stillWater?: [from: number, to: number];
   /** real floor, but you only see it in the water */
