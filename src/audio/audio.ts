@@ -2,6 +2,7 @@ import { arrange, BEATS, chordAt, ECHO, PACE, PARADE, parade, returning, shade, 
 import { explode, loadFireworks, rise, type Bank } from './fireworks.ts';
 import { Choir, echo, hz, sing } from './voices.ts';
 import { AIR_RATE, bakeSlowly, mixOf, type Layer } from './air.ts';
+import { crunch, SNOW_RATE } from './snow.ts';
 import type { Ground } from '../core/ground.ts';
 
 export type Mood = 'clock' | 'hush' | 'tune' | 'found' | 'room' | 'still' | 'parade' | 'record';
@@ -306,7 +307,7 @@ export class Audio {
     this.vary(VARIED.has(name), where);
     switch (name) {
       case 'crayon': this.hiss(now, 0.07 + Math.random() * 0.08, 2300 + Math.random() * 900, 0.16, this.to); break;
-      case 'wind': this.hiss(now, 1.5, 420, 0.7, this.to); break;
+      case 'wind': this.blow(now); break;
       case 'caught': this.hiss(now, 0.1, 380, 0.5, this.to); this.sweep(hz(notes[0]! - 12), hz(notes[0]! - 12), 0.8, 0.16); break;
       case 'tumble': this.sweep(80, 32, 0.7, 0.7, 'triangle'); break;
       case 'rain': this.hiss(now, 0.5, 1500, 0.09, this.to); break;
@@ -357,12 +358,34 @@ export class Audio {
     this.vary(true, where);
     switch (ground) {
       case 'wood': this.sweep(170, 88, 0.05 * long, 0.55 * k, 'triangle'); this.hiss(now, 0.035 * long, 620, 0.9 * k, this.to); break;
-      case 'snow': for (let i = 0; i < 3; i++) this.hiss(now + i * 0.022 * long, 0.05 * long, 1300 + i * 420, (3.2 - i * 0.7) * k, this.to); this.hiss(now, 0.07 * long, 260, 3 * k, this.to); break;
+      case 'snow': this.crunch(hard); break;
       case 'drum': this.sweep(128, 74, 0.11 * long, 0.7 * k, 'triangle'); break;
       case 'ride': this.sweep(980, 640, 0.045 * long, 0.2 * k, 'triangle'); this.sweep(240, 150, 0.06 * long, 0.4 * k, 'triangle'); break;
       case 'word': this.sweep(330, 210, 0.05 * long, 0.4 * k, 'triangle'); this.hiss(now, 0.03 * long, 1900, 0.4 * k, this.to); break;
     }
     this.vary(false);
+  }
+  // a few of each, and never the same one twice in a row
+  private snow: { steps: AudioBuffer[]; falls: AudioBuffer[] } | null = null;
+  private trodden = 0;
+  private tread(): { steps: AudioBuffer[]; falls: AudioBuffer[] } {
+    const make = (seed: number, hard: number) => { const data = crunch(seed, hard), b = this.ctx!.createBuffer(1, data.length, SNOW_RATE); b.copyToChannel(data, 0); return b; };
+    return (this.snow ??= { steps: [1, 2, 3, 4, 5, 6].map((i) => make(i, 0)), falls: [7, 8, 9].map((i) => make(i, 0.8)) });
+  }
+  private crunch(hard: number): void {
+    const all = hard > 0.3 ? this.tread().falls : this.tread().steps, s = this.ctx!.createBufferSource(), g = this.ctx!.createGain();
+    this.trodden = (this.trodden + 1 + Math.floor(Math.random() * (all.length - 1))) % all.length;
+    s.buffer = all[this.trodden]!; s.playbackRate.value = this.bend;
+    g.gain.value = (0.2 + hard * 0.55) * this.loud;
+    s.connect(g).connect(this.to); s.start();
+  }
+  // a gust gets up, and dies down again
+  private blow(at: number): void {
+    const ctx = this.ctx!, s = ctx.createBufferSource(), f = ctx.createBiquadFilter(), g = ctx.createGain();
+    s.buffer = this.noise; s.loop = true; f.type = 'bandpass'; f.Q.value = 0.9;
+    f.frequency.setValueAtTime(220, at); f.frequency.linearRampToValueAtTime(400, at + 0.7); f.frequency.linearRampToValueAtTime(240, at + 2);
+    g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(0.16, at + 0.6); g.gain.setTargetAtTime(0, at + 0.8, 0.35);
+    s.connect(f).connect(g).connect(this.to); s.start(at, Math.random() * 0.5); s.stop(at + 2.6);
   }
   private to!: AudioNode;
   private bend = 1;
@@ -387,14 +410,14 @@ export class Audio {
   // null while it is being made
   private airs = new Map<Layer, AudioBuffer | null>();
   private blowing = 0;
-  around(room: Parameters<typeof mixOf>[0] | null): void { this.place = room; this.breathe(); }
+  around(room: Parameters<typeof mixOf>[0] | null): void { this.place = room; if (this.ctx && (room?.chapter === 3 || room?.chapter === 4)) this.tread(); this.breathe(); }
   gust(on: number): void { if (Math.abs(on - this.blowing) > 0.05) { this.blowing = on; this.breathe(); } }
   // how much of it can be heard, for tests
   get air(): number { return this.place && !HUSHED.has(this.mood) ? Object.values(mixOf(this.place)).reduce((a, b) => a + b, 0) : 0; }
   private breathe(): void {
     const { ctx } = this;
     if (!ctx) return;
-    const mix = this.air ? mixOf(this.place!) : {}, windy = 1 + this.blowing * 1.1;
+    const mix = this.air ? mixOf(this.place!) : {}, windy = 1 + this.blowing * 0.5;
     for (const name of Object.keys(mix) as Layer[]) {
       const buffer = this.airs.get(name);
       if (buffer && !this.layers.has(name)) {

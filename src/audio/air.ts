@@ -10,12 +10,12 @@ type Mix = Partial<Record<Layer, number>>;
 const PLACES: Record<number, Mix> = {
   1: { crickets: 0.3, crowd: 0.5, air: 0.4 },
   2: { crowd: 0.42, crickets: 0.12 },
-  3: { wind: 0.6, crowd: 0.2 },
-  4: { soft: 0.6 },
+  3: { wind: 0.4, crowd: 0.2 },
+  4: { soft: 0.45 },
   5: { air: 0.7 },
 };
 export function mixOf(room: { chapter: number; quiet?: boolean; water?: number }): Mix {
-  const mix = room.quiet && room.chapter === 3 ? { wind: 0.8 } : PLACES[room.chapter]!;
+  const mix = room.quiet && room.chapter === 3 ? { wind: 0.55 } : PLACES[room.chapter]!;
   return room.water !== undefined && !room.quiet ? { ...mix, water: 0.32 } : mix;
 }
 
@@ -76,7 +76,7 @@ const LAYERS: Record<Layer, (random: () => number, noise: () => number) => (t: n
       return s + v.f(noise()) * v.at;
     }, 0);
   },
-  wind: (_, noise) => { const a = band(420, 1.6), b = band(900, 3); let k = 0; return (t, i) => { if (i % 64 === 0) k = 0.55 + 0.3 * Math.sin(t * 0.9) + 0.15 * Math.sin(t * 2.3 + 1); return a(noise(), 260 + 330 * k) * k + b(noise(), 700 + 500 * k) * k * k * 0.3; }; },
+  wind: (_, noise) => { const a = band(420, 1.6), b = band(900, 3); let k = 0; return (t, i) => { if (i % 64 === 0) k = 0.55 + 0.3 * Math.sin(t * 0.9) + 0.15 * Math.sin(t * 2.3 + 1); return a(noise(), 260 + 330 * k) * k + b(noise(), 700 + 500 * k) * k * k * 0.15; }; },
   // the same behind falling snow
   soft: (_, noise) => { const a = band(210, 1.1); let last = 0, k = 0; return (t, i) => { if (i % 64 === 0) k = 0.7 + 0.3 * Math.sin(t * 0.7); last += (a(noise(), 130 + 130 * k) * k - last) * 0.2; return last; }; },
   water: (_, noise) => { const a = band(520, 1.8), b = band(1500, 2.5); return (t) => { const lap = Math.max(0, Math.sin(t * 2.1 + Math.sin(t * 0.7) * 1.4)) ** 3, back = Math.max(0, Math.sin(t * 1.3 + 2)) ** 4; return a(noise()) * (0.15 + lap) + b(noise()) * 0.3 * back; }; },
