@@ -979,6 +979,7 @@ export class RoomScene extends Phaser.Scene {
     const screen = Math.floor(this.view.x / TILE / 32);
     this.spread.forEach((all, i) => { const near = Math.abs(i - screen) < 2; if (all[0]!.visible !== near) for (const o of all) o.setVisible(near); });
     if (hours) this.backdrop.night = along(hours, this.view.x / TILE);
+    this.cull(left, top);
     this.backdrop.update(time, secs, left + this.travel, top, this.sim.room.rows * TILE - 540, calm, left);
     this.drawWeather(time, secs);
     const { climb, chapter } = this.sim.def;
@@ -987,6 +988,16 @@ export class RoomScene extends Phaser.Scene {
     this.paper.setPosition(left - 20, top - 20).setTilePosition(left * RES, top * RES);
     this.cover.setPosition(left - 20, top - 20);
     this.curtain.setVisible(this.curtainAt > 0.001).setPosition(left, top - 600 * (1 - this.curtainAt * this.curtainAt * (3 - 2 * this.curtainAt)));
+  }
+
+  // Phaser draws the whole room, seen or not. On phones it draws one texture at a time, so every part of every duck is a
+  // call of its own, and a room full of them is too slow. Uses the camera filter, because who is visible is decided elsewhere
+  private cull(left: number, top: number): void {
+    // a film can look at it from anywhere, and a camera that turns sees other corners
+    const { id } = this.cameras.main, all = this.mode === 'film' || (!!this.sim.def.stillWater && this.awaited);
+    const hide = (o: Phaser.GameObjects.GameObject, x: number, y: number, reach: number) => { o.cameraFilter = !all && (Math.abs(x - left - 480) > 480 + reach || Math.abs(y - top - 270) > 270 + reach) ? id : 0; };
+    for (const o of this.world) if (o instanceof Phaser.GameObjects.Image && o.scrollFactorX === 1 && o.scrollFactorY === 1) hide(o, o.x, o.y, Math.abs(o.displayWidth) + Math.abs(o.displayHeight) + 40);
+    this.sim.state.blocks.forEach((b, i) => { for (const v of [this.blockViews[i], this.mirrors[i]]) if (v) hide(v, v.x + b.w / 2, v.y, b.w / 2 + b.h + 260); });
   }
 
   private settled(x: number): number { return snowAt(this.sim.def, x); }

@@ -28,6 +28,37 @@ export function sing(ctx: BaseAudioContext, out: AudioNode, voice: Voice, midi: 
   }
 }
 
+// how long a note can be heard, in seconds. Never shorter than what sing() plays
+const RING: Record<Voice, (secs: number) => number> = { box: (s) => 0.9 + s * 0.85, toy: () => 0.55, organ: (s) => s + 0.09, pizz: () => 0.3, piano: (s) => 1.1 + s * 0.9, strings: (s) => s + 0.35 };
+
+// A note is up to five oscillators, and a phone cannot keep up with a whole tune of them: the sound crackles and drops out.
+// So each note is worked out once, off to the side, and after that it is a single recording. Until it is there, it is sung live.
+export class Choir {
+  private made = new Map<string, AudioBuffer | null>();
+  private queue: Promise<void> = Promise.resolve();
+  private key(voice: Voice, midi: number, secs: number, gain: number): string { return `${voice} ${midi} ${secs.toFixed(3)} ${gain}`; }
+  // so many notes are only worth keeping for as long as they are played
+  forget(): void { this.made = new Map(); }
+  learn(rate: number, voice: Voice, midi: number, secs: number, gain: number): void {
+    const { made } = this, key = this.key(voice, midi, secs, gain);
+    if (made.has(key)) return;
+    made.set(key, null);
+    // one at a time, or they would get in the way of what is playing
+    this.queue = this.queue.then(async () => {
+      if (made !== this.made) return;
+      const ctx = new OfflineAudioContext(1, Math.ceil((RING[voice](secs) + 0.03) * rate), rate);
+      sing(ctx, ctx.destination, voice, midi, 0, secs, gain);
+      made.set(key, await ctx.startRendering());
+    }).catch(() => {});
+  }
+  sing(ctx: AudioContext, out: AudioNode, voice: Voice, midi: number, at: number, secs: number, gain: number): void {
+    const buffer = this.made.get(this.key(voice, midi, secs, gain));
+    if (!buffer) { this.learn(ctx.sampleRate, voice, midi, secs, gain); sing(ctx, out, voice, midi, at, secs, gain); return; }
+    const s = ctx.createBufferSource();
+    s.buffer = buffer; s.connect(out); s.start(at);
+  }
+}
+
 export function echo(ctx: BaseAudioContext): ConvolverNode {
   const n = Math.round(ctx.sampleRate * 2.4), buffer = ctx.createBuffer(2, n, ctx.sampleRate);
   for (let c = 0; c < 2; c++) { const d = buffer.getChannelData(c); let last = 0; for (let i = 0; i < n; i++) { last += (Math.random() * 2 - 1 - last) * 0.35; d[i] = last * (1 - i / n) ** 3; } }

@@ -10,6 +10,22 @@ type Box = Phaser.GameObjects.Container;
 interface View { rock: Box; art: Box; parts: Record<string, Img> }
 const clamp = (v: number, a: number, b: number) => Math.max(a, Math.min(b, v));
 const LEGS: [x: number, y: number, rest: number][] = [[-18, 24, 0.54], [-12, 26, -0.27], [16, 25, -0.98], [10, 26, 0.08]];
+// Phones draw one texture at a time, so the parts of a ride share a sheet. Otherwise every head and leg is a call of its own
+const PARTS = ['duck.body', 'duck.head', 'duck.head.open', 'duck.wing', 'horse.pole', 'horse.tail', 'horse.leg', 'horse.body', 'horse.head', 'boat', 'gondola'];
+const SHEET = 'rides';
+function sheet(scene: Phaser.Scene): void {
+  if (scene.textures.exists(SHEET)) return;
+  const GAP = 4, WIDE = 1024, at: [key: string, x: number, y: number, w: number, h: number][] = [];
+  let x = GAP, y = GAP, row = 0;
+  for (const key of PARTS) {
+    const { width: w, height: h } = scene.textures.getFrame(key)!;
+    if (x + w + GAP > WIDE) { x = GAP; y += row + GAP; row = 0; }
+    at.push([key, x, y, w, h]); x += w + GAP; row = Math.max(row, h);
+  }
+  const all = scene.textures.createCanvas(SHEET, WIDE, y + row + GAP)!, c = all.getContext();
+  for (const [key, px, py, w, h] of at) { c.drawImage(scene.textures.get(key).getSourceImage() as CanvasImageSource, px, py, w, h); all.add(key, 0, px, py, w, h); }
+  all.refresh();
+}
 // how far above the boat its ropes meet
 const ROPE = 150;
 
@@ -37,8 +53,9 @@ export class Ride {
   get half(): number { return this.look === 'duck' ? this.wide * 0.62 : this.wide / 2; }
 
   view(scene: Phaser.Scene): Box {
+    sheet(scene);
     const parts: Record<string, Img> = {}, size = this.look === 'duck' || this.look === 'horse' ? this.wide / 60 : 1;
-    const add = (name: string, key: string, x: number, y: number, ox: number, oy: number) => (parts[name] = scene.add.image(x, y, key).setOrigin(ox, oy).setScale(1 / RES));
+    const add = (name: string, key: string, x: number, y: number, ox: number, oy: number) => (parts[name] = scene.add.image(x, y, SHEET, key).setOrigin(ox, oy).setScale(1 / RES));
     if (this.look === 'duck') { add('body', 'duck.body', 0, 0, 0.5, 14 / 62); add('head', 'duck.head', 27, 8, 14 / 44, 42 / 48); add('wing', 'duck.wing', 15, 9, 0.9, 0.24); }
     else if (this.look === 'horse') {
       add('pole', 'horse.pole', 0, 0, 0.5, 80 / 92); add('tail', 'horse.tail', -28, 6, 0.82, 0.1);
@@ -98,7 +115,7 @@ export class Ride {
       r.setPosition(this.wide / 2 + this.x, 0).setRotation(swings ? this.turn : 0);
       art.setPosition(0, swings ? this.dip.at * small : this.y).setRotation(swings ? 0 : this.turn);
       if (this.look === 'duck') {
-        p.head!.setTexture(this.call > 0 ? 'duck.head.open' : 'duck.head').setRotation(this.head.at * small - this.turn * this.flip * 0.6).setY(8 + this.dip.v * 0.012 * small);
+        p.head!.setFrame(this.call > 0 ? 'duck.head.open' : 'duck.head').setRotation(this.head.at * small - this.turn * this.flip * 0.6).setY(8 + this.dip.v * 0.012 * small);
         p.wing!.setRotation(this.wing.at * 0.32 * small + flap);
       } else if (this.look === 'horse') {
         p.head!.setRotation(this.head.at * 0.55 * small - this.turn * this.flip * 0.5 + (calm ? 0 : Math.sin(this.phase * 2) * 0.05 * this.gallop.at));

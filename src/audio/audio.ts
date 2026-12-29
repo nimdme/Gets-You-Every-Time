@@ -1,6 +1,6 @@
 import { arrange, BEATS, chordAt, ECHO, PACE, PARADE, parade, returning, shade, type Note } from './score.ts';
 import { explode, loadFireworks, rise, type Bank } from './fireworks.ts';
-import { echo, hz, sing } from './voices.ts';
+import { Choir, echo, hz, sing } from './voices.ts';
 import { AIR_RATE, bakeSlowly, mixOf, type Layer } from './air.ts';
 import type { Ground } from '../core/ground.ts';
 
@@ -39,6 +39,9 @@ const silence = () => {
 
 export type Sound = 'plip' | 'plop' | 'flap' | 'clop' | 'creak' | 'tick' | 'tock' | 'whoosh' | 'bonk' | 'twang' | 'drum' | 'turn' | 'coat' | 'wind' | 'caught' | 'tumble' | 'crayon' | 'rain' | 'whistle' | 'burst' | 'paper' | 'pop' | 'bell' | 'quack' | 'splash' | 'glide' | 'lantern' | 'bench' | 'crash' | 'door' | 'curtain' | 'jump' | 'land' | 'drop' | 'slide' | 'fall' | 'spring' | 'shove' | 'balloon' | 'done' | 'scrape' | 'fold' | 'settle';
 
+// A phone's shortest wait leaves no room for a busy moment, and then the sound breaks up. A few ms more and it holds.
+const wait = (): AudioContextOptions => ({ latencyHint: matchMedia('(pointer: coarse)').matches ? 'balanced' : 'interactive' });
+
 export class Audio {
   private ctx: AudioContext | null = null;
   private music!: GainNode;
@@ -50,6 +53,7 @@ export class Audio {
   private mood: Mood = 'clock';
   private playing = 1;
   private notes: Note[] = [];
+  private choir = new Choir();
   private wet!: GainNode;
   private high!: GainNode;
   private height = 1;
@@ -66,7 +70,7 @@ export class Audio {
   start(): void {
     this.unlock();
     if (this.ctx) { this.resume(); return; }
-    try { this.ctx = new AudioContext(); } catch { return; }
+    try { this.ctx = new AudioContext(wait()); } catch { return; }
     const out = this.ctx.createDynamicsCompressor();
     out.threshold.value = -9; out.knee.value = 9; out.ratio.value = 5; out.attack.value = 0.004; out.release.value = 0.2;
     out.connect(this.ctx.destination);
@@ -117,12 +121,18 @@ export class Audio {
         this.next = null;
         this.wet.gain.setTargetAtTime(ECHO[this.playing]!, this.nextAt, 0.6);
         this.notes = [];
+        this.choir.forget();
       }
-      if (b === 0 || !this.notes.length) this.notes = arrange(this.playing, Math.floor(this.beat / BEATS));
+      if (b === 0 || !this.notes.length) {
+        this.notes = arrange(this.playing, Math.floor(this.beat / BEATS));
+        // the soonest first
+        const pace = PACE[this.playing]!;
+        for (const n of [...this.notes].sort((p, q) => (p.at - b + BEATS) % BEATS - (q.at - b + BEATS) % BEATS)) this.choir.learn(ctx.sampleRate, n.voice, n.midi, n.len * pace, n.gain);
+      }
       const pace = this.mood === 'found' ? 0.62 : this.mood === 'room' ? 1 / 3 : this.mood === 'parade' ? PARADE : PACE[this.playing]!;
       if (sounding && this.mood !== 'room' && this.mood !== 'still') for (const n of this.mood === 'found' ? returning() : this.mood === 'parade' ? parade(3) : this.notes) {
         if (Math.floor(n.at) !== b || (this.mood === 'hush' && n.tune)) continue;
-        sing(ctx, n.high ? this.high : this.tune, n.voice, n.midi, this.nextAt + (n.at - b) * pace, n.len * pace, n.gain);
+        this.choir.sing(ctx, n.high ? this.high : this.tune, n.voice, n.midi, this.nextAt + (n.at - b) * pace, n.len * pace, n.gain);
       }
       if (b % 3 === 0 && !['record', 'still', 'parade'].includes(this.mood)) this.hiss(this.nextAt, 0.02, this.mood === 'room' && b % 6 ? 2700 : 3400, 0.03, this.music);
       if ((this.mood === 'clock' || this.mood === 'hush') && b === 31) for (let i = 0; i < 9; i++) this.hiss(this.nextAt + i * 0.13, 0.05, 700 + (i % 3) * 240, 0.05, this.music);
@@ -372,9 +382,10 @@ export class Audio {
 
   // The air of the room he is in, or none at all.
   private place: Parameters<typeof mixOf>[0] | null = null;
-  private layers = new Map<Layer, GainNode>();
-  // being made, or there already
-  private asked = new Set<Layer>();
+  // only the ones that can be heard. A silent one would still be work
+  private layers = new Map<Layer, { g: GainNode; s: AudioBufferSourceNode }>();
+  // null while it is being made
+  private airs = new Map<Layer, AudioBuffer | null>();
   private blowing = 0;
   around(room: Parameters<typeof mixOf>[0] | null): void { this.place = room; this.breathe(); }
   gust(on: number): void { if (Math.abs(on - this.blowing) > 0.05) { this.blowing = on; this.breathe(); } }
@@ -384,22 +395,29 @@ export class Audio {
     const { ctx } = this;
     if (!ctx) return;
     const mix = this.air ? mixOf(this.place!) : {}, windy = 1 + this.blowing * 1.1;
-    for (const name of Object.keys(mix) as Layer[]) if (!this.asked.has(name)) {
-      this.asked.add(name);
-      void bakeSlowly(name).then((data) => {
-        if (this.ctx !== ctx) return;
-        const buffer = ctx.createBuffer(1, data.length, AIR_RATE), s = ctx.createBufferSource(), g = ctx.createGain();
-        buffer.copyToChannel(data, 0);
+    for (const name of Object.keys(mix) as Layer[]) {
+      const buffer = this.airs.get(name);
+      if (buffer && !this.layers.has(name)) {
+        const s = ctx.createBufferSource(), g = ctx.createGain();
         s.buffer = buffer; s.loop = true; g.gain.value = 0;
         s.connect(g).connect(this.sound); s.start(0, Math.random() * buffer.duration);
-        this.layers.set(name, g);
+        this.layers.set(name, { g, s });
+      }
+      if (buffer !== undefined) continue;
+      this.airs.set(name, null);
+      void bakeSlowly(name).then((data) => {
+        if (this.ctx !== ctx) return;
+        const made = ctx.createBuffer(1, data.length, AIR_RATE);
+        made.copyToChannel(data, 0);
+        this.airs.set(name, made);
         this.breathe();
       });
     }
-    for (const [name, g] of this.layers) {
+    for (const [name, { g, s }] of this.layers) {
       const to = (mix[name] ?? 0) * AIR * (name === 'wind' || name === 'soft' ? windy : 1);
       g.gain.cancelScheduledValues(ctx.currentTime);
       g.gain.setTargetAtTime(to, ctx.currentTime, to ? 0.9 : 0.35);
+      if (!to) { s.stop(ctx.currentTime + 2.5); this.layers.delete(name); }
     }
   }
   private bird(): void {
@@ -409,13 +427,17 @@ export class Audio {
     this.vary(false);
   }
 
-  // The menus. The game's own sound is asleep while it is paused, so these have their own
+  // The menus. The game's own sound is asleep while it is paused, so these have their own. It goes back to sleep after
+  // every click: two that run at once are too much for a phone, and the sound breaks up
   private desk: AudioContext | null = null;
+  private deskSleep = 0;
   click(kind: 'press' | 'back' = 'press'): void {
-    try { this.desk ??= new AudioContext(); } catch { return; }
+    try { this.desk ??= new AudioContext(wait()); } catch { return; }
     const ctx = this.desk, level = this.levels.sound * 0.7;
-    void ctx.resume();
+    clearTimeout(this.deskSleep);
     if (!level) return;
+    void ctx.resume();
+    this.deskSleep = window.setTimeout(() => void ctx.suspend(), 400);
     const knock = (at: number, from: number, gain: number) => {
       const o = ctx.createOscillator(), g = ctx.createGain(), t = ctx.currentTime + 0.005 + at;
       o.type = 'triangle'; o.frequency.setValueAtTime(from, t); o.frequency.exponentialRampToValueAtTime(from * 0.55, t + 0.05);

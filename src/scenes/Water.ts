@@ -9,6 +9,23 @@ interface Bubble { x: number; y: number; size: number; p: number }
 interface Foam { x: number; wide: number; t: number; long: number }
 interface Crown { x: number; t: number; power: number; lean: number }
 
+// Phaser cuts every path and circle into triangles again in every frame, which is far too slow for a hundred drops on a phone.
+// So everything here that moves is made of a few triangles from the start.
+type Pen = Phaser.GameObjects.Graphics;
+const ROUND = [6, 8, 10].map((n) => Array.from({ length: n + 1 }, (_, i) => [Math.cos((i / n) * Math.PI * 2), Math.sin((i / n) * Math.PI * 2)] as const));
+function blob(g: Pen, x: number, y: number, rx: number, ry = rx): void {
+  const c = ROUND[rx < 2 ? 0 : rx < 5 ? 1 : 2]!, [ax, ay] = c[0]!;
+  for (let i = 1; i < c.length - 2; i++) g.fillTriangle(x + ax * rx, y + ay * ry, x + c[i]![0] * rx, y + c[i]![1] * ry, x + c[i + 1]![0] * rx, y + c[i + 1]![1] * ry);
+}
+function hoop(g: Pen, x: number, y: number, r: number, thick: number): void {
+  const c = ROUND[1]!, a = r - thick / 2, b = r + thick / 2;
+  for (let i = 0; i < c.length - 1; i++) { const [px, py] = c[i]!, [qx, qy] = c[i + 1]!; quad(g, x + px * a, y + py * a, x + px * b, y + py * b, x + qx * a, y + qy * a, x + qx * b, y + qy * b); }
+}
+// a and b are one end of it, c and d the other
+function quad(g: Pen, ax: number, ay: number, bx: number, by: number, cx: number, cy: number, dx: number, dy: number): void {
+  g.fillTriangle(ax, ay, bx, by, cx, cy); g.fillTriangle(bx, by, dx, dy, cx, cy);
+}
+
 export class Water {
   readonly y: number;
   private h: Float32Array;
@@ -88,9 +105,9 @@ export class Water {
     const idle = this.calm ? 0 : 1 - still, top = (x: number) => this.y + this.level(x) + (Math.sin(x * 0.021 + time * 1.3) * 1.2 + Math.sin(x * 0.047 - time * 1.9) * 0.7) * idle;
     const g = this.back.clear(), from = Math.floor((left - 30) / EVERY) * EVERY, to = left + 1000;
     // the water itself, and the light along its edge
-    g.fillStyle(DEEP, 0.86).beginPath().moveTo(from, this.y + HIGH + 0.5);
-    for (let x = from; x <= to; x += EVERY) g.lineTo(x, top(x));
-    g.lineTo(to, this.y + HIGH + 0.5).closePath().fillPath();
+    const foot = this.y + HIGH + 0.5;
+    g.fillStyle(DEEP, 0.86);
+    for (let x = from, y = top(x); x < to; x += EVERY) { const next = top(x + EVERY); quad(g, x, y, x, foot, x + EVERY, next, x + EVERY, foot); y = next; }
     g.lineStyle(2, LIGHT, 0.5).beginPath().moveTo(from, top(from));
     for (let x = from; x <= to; x += EVERY) g.lineTo(x, top(x));
     g.strokePath();
@@ -100,10 +117,13 @@ export class Water {
     const f = this.front.clear();
     // what floats sits in the water, not on it
     for (const o of floats) {
-      f.fillStyle(DEEP, 0.6 * o.alpha).beginPath().moveTo(o.x - o.half, top(o.x - o.half));
-      for (let i = 1; i <= 10; i++) { const x = o.x - o.half + (i / 10) * o.half * 2; f.lineTo(x, top(x) + Math.sin((i / 10) * Math.PI) * 1.5); }
-      for (let i = 10; i >= 0; i--) { const k = i / 10; const x = o.x - o.half + k * o.half * 2; f.lineTo(x, Math.max(top(x) + 3, this.y + 6) + Math.sin(k * Math.PI) * 28); }
-      f.closePath().fillPath().lineStyle(2, FOAM, 0.6 * o.alpha).beginPath().moveTo(o.x - o.half, top(o.x - o.half));
+      f.fillStyle(DEEP, 0.6 * o.alpha);
+      for (let i = 0, wx = 0, wy = 0, wd = 0; i <= 10; i++) {
+        const bow = Math.sin((i / 10) * Math.PI), x = o.x - o.half + (i / 10) * o.half * 2, y = top(x) + bow * 1.5, deep = Math.max(top(x) + 3, this.y + 6) + bow * 28;
+        if (i) quad(f, wx, wy, wx, wd, x, y, x, deep);
+        wx = x; wy = y; wd = deep;
+      }
+      f.lineStyle(2, FOAM, 0.6 * o.alpha).beginPath().moveTo(o.x - o.half, top(o.x - o.half));
       for (let i = 1; i <= 10; i++) { const x = o.x - o.half + (i / 10) * o.half * 2; f.lineTo(x, top(x) + Math.sin((i / 10) * Math.PI) * 1.5); }
       f.strokePath();
     }
@@ -114,10 +134,13 @@ export class Water {
       // each sheet is a row of thin tongues, long ones in the middle, so its edge is torn like real water
       if (k < 1) for (const side of [-1, 1]) for (let q = 0; q < 6; q++) {
         const u = q / 5, foot = c.x + side * (wide * (0.55 + 0.45 * u) - 4), high = tall * (0.5 + 0.5 * Math.sin((0.25 + u * 0.7) * Math.PI)) * (0.82 + 0.18 * Math.sin(q * 5.1 + c.x)), tip = foot + side * (7 + 26 * k) * (0.5 + u * 0.7) + c.lean * 14, y0 = top(foot) + 5, thick = (5.4 - u * 1.6) * (1 - k * 0.55), bend = foot + side * 2;
-        f.fillStyle(FOAM, 0.72 * (1 - k * k)).beginPath().moveTo(foot - thick, y0);
-        for (let i = 1; i <= 6; i++) { const m = i / 6, n = 1 - m; f.lineTo(n * n * (foot - thick) + 2 * m * n * (bend - thick * 0.6) + m * m * tip, n * n * y0 + 2 * m * n * (y0 - high * 0.62) + m * m * (y0 - high)); }
-        for (let i = 5; i >= 0; i--) { const m = i / 6, n = 1 - m; f.lineTo(n * n * (foot + thick) + 2 * m * n * (bend + thick * 0.6) + m * m * tip, n * n * y0 + 2 * m * n * (y0 - high * 0.62) + m * m * (y0 - high)); }
-        f.closePath().fillPath().fillCircle(tip, y0 - high, thick * 0.55);
+        f.fillStyle(FOAM, 0.72 * (1 - k * k));
+        for (let i = 0, wl = 0, wr = 0, wy = 0; i <= 6; i++) {
+          const m = i / 6, n = 1 - m, mid = n * n * foot + 2 * m * n * bend + m * m * tip, half = n * n * thick + 2 * m * n * thick * 0.6, y = y0 - high * (2 * m * n * 0.62 + m * m);
+          if (i) quad(f, wl, wy, wr, wy, mid - half, y, mid + half, y);
+          wl = mid - half; wr = mid + half; wy = y;
+        }
+        blob(f, tip, y0 - high, thick * 0.55);
       }
       if (c.t > 0.17 && c.t - secs <= 0.17 && c.power > 0.3 && !this.calm) for (let i = 0; i < 5 + c.power * 8; i++) this.drop(c.x + (Math.random() - 0.5) * 7 + c.lean * 6, top(c.x), (Math.random() - 0.5) * 34 + c.lean * 40, -(170 + i * 21) * (0.5 + 0.6 * c.power), 5.2 - i * 0.27);
     }
@@ -125,12 +148,14 @@ export class Water {
     for (const o of this.foam) {
       o.t += secs;
       const k = o.t / o.long, w = o.wide * (0.5 + 0.9 * Math.min(1, k * 1.4));
-      for (let i = 0; i < 7; i++) { const u = (i + 0.5) / 7 - 0.5, x = o.x + u * w + Math.sin(i * 7.3) * 5; if (!this.open(x - 8) || !this.open(x + 8)) continue; f.fillStyle(FOAM, 0.62 * Math.max(0, 1 - k) * (1 - Math.abs(u))).fillEllipse(x, top(x) + 1, (13 + (i % 3) * 6) * (1 - k * 0.4), 4.2 * (1 - k * 0.5)); }
+      for (let i = 0; i < 7; i++) { const u = (i + 0.5) / 7 - 0.5, x = o.x + u * w + Math.sin(i * 7.3) * 5; if (!this.open(x - 8) || !this.open(x + 8)) continue; f.fillStyle(FOAM, 0.62 * Math.max(0, 1 - k) * (1 - Math.abs(u))); blob(f, x, top(x) + 1, (6.5 + (i % 3) * 3) * (1 - k * 0.4), 2.1 * (1 - k * 0.5)); }
     }
     this.foam = this.foam.filter((o) => o.t < o.long);
-    for (const b of this.bubbles) { b.y -= (34 + b.size * 17) * secs; f.lineStyle(1.1, FOAM, 0.6).strokeCircle(b.x + Math.sin(time * 6 + b.p) * 2.4, b.y, b.size); }
+    f.fillStyle(FOAM, 0.6);
+    for (const b of this.bubbles) { b.y -= (34 + b.size * 17) * secs; hoop(f, b.x + Math.sin(time * 6 + b.p) * 2.4, b.y, b.size, 1.1); }
     this.bubbles = this.bubbles.filter((b) => b.y > top(b.x) + 2);
     this.last -= secs;
+    f.fillStyle(FOAM, 0.92);
     this.drops = this.drops.filter((d) => {
       d.vy += 880 * secs; d.x += d.vx * secs; d.y += d.vy * secs;
       if (d.y > this.y - 10 && !this.open(d.x)) return false;
@@ -142,7 +167,8 @@ export class Water {
         return false;
       }
       const fast = Math.hypot(d.vx, d.vy) || 1, tail = Math.min(11, fast * 0.024) * (0.6 + d.size * 0.25), ux = d.vx / fast, uy = d.vy / fast;
-      f.fillStyle(FOAM, 0.92).fillTriangle(d.x - uy * d.size, d.y + ux * d.size, d.x + uy * d.size, d.y - ux * d.size, d.x - ux * tail, d.y - uy * tail).fillCircle(d.x, d.y, d.size);
+      f.fillTriangle(d.x - uy * d.size, d.y + ux * d.size, d.x + uy * d.size, d.y - ux * d.size, d.x - ux * tail, d.y - uy * tail);
+      blob(f, d.x, d.y, d.size);
       return true;
     });
   }

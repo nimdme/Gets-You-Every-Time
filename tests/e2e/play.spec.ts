@@ -772,3 +772,27 @@ async function point(page: Page, name: string) {
   const b = (await page.locator(`[data-input=${name}]`).boundingBox())!;
   return { clientX: b.x + b.width / 2, clientY: b.y + b.height / 2, pointerId: 5, bubbles: true };
 }
+
+// Phaser draws one texture at a time on phones, and only there, so this cannot be seen on a desktop
+test('a phone is not given too much to draw or to play', async ({ browser }) => {
+  const page = await (await browser.newContext({ viewport: { width: 844, height: 390 }, hasTouch: true, isMobile: true, userAgent: 'Mozilla/5.0 (Linux; Android 14; Pixel 7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Mobile Safari/537.36' })).newPage();
+  await page.addInitScript(() => {
+    const all: AudioContext[] = [], Real = window.AudioContext;
+    Object.assign(window, { sounds: all, AudioContext: class extends Real { constructor(o?: AudioContextOptions) { super(o); all.push(this); } } });
+  });
+  await page.goto('/');
+  await page.locator('#menu button').first().click();
+  // the menu has a sound of its own, which must go back to sleep
+  await expect.poll(() => page.evaluate(() => (window as any).sounds.map((c: AudioContext) => c.state).sort().join())).toBe('running,suspended');
+  const calls = await page.evaluate((room) => {
+    const g = window.__game, s = g.scene as any, r = s.game.renderer;
+    s.game.loop.stop();
+    let n = 0, clock = performance.now();
+    for (const k of ['drawElements', 'drawArrays']) r.gl[k] = () => { n++; };
+    g.save.room = room; g.save.attempt = 1; g.play(false);
+    for (let i = 0; i < 90; i++) { clock += 1000 / 60; s.game.scene.update(clock, 1000 / 60); n = 0; r.preRender(); s.game.scene.render(r); r.postRender(); }
+    return n;
+  }, nr('ducks'));
+  expect(calls).toBeGreaterThan(10);
+  expect(calls).toBeLessThan(90);
+});

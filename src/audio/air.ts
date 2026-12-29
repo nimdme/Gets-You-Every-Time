@@ -30,17 +30,28 @@ export function bake(layer: Layer): Float32Array<ArrayBuffer> {
   const work = baking(layer);
   for (;;) { const r = work.next(); if (r.done) return r.value; }
 }
-// the same, a little at a time, so that no frame has to wait for it
-export async function bakeSlowly(layer: Layer): Promise<Float32Array<ArrayBuffer>> {
-  const work = baking(layer);
-  for (;;) { const r = work.next(); if (r.done) return r.value; await new Promise((next) => setTimeout(next, 12)); }
+// ms of work at a time, however slow the machine is
+const SLICE = 3;
+let queue: Promise<unknown> = Promise.resolve();
+// the same, a little at a time and one after another, so that no frame has to wait for it
+export function bakeSlowly(layer: Layer): Promise<Float32Array<ArrayBuffer>> {
+  const made = queue.then(async () => {
+    const work = baking(layer);
+    for (let until = performance.now() + SLICE; ;) {
+      const r = work.next();
+      if (r.done) return r.value;
+      if (performance.now() > until) { await new Promise((next) => setTimeout(next, 12)); until = performance.now() + SLICE; }
+    }
+  });
+  queue = made.catch(() => {});
+  return made;
 }
 function* baking(layer: Layer): Generator<void, Float32Array<ArrayBuffer>> {
   let seed = layer.length * 7919 + layer.charCodeAt(1);
   const random = () => ((seed = (seed * 1103515245 + 12345) & 0x7fffffff) / 0x7fffffff), noise = () => random() * 2 - 1;
   const n = Math.round(SECS[layer] * AIR_RATE), seam = Math.round(SEAM * AIR_RATE), raw = new Float32Array(n + seam);
   const sound = LAYERS[layer](random, noise);
-  for (let i = 0; i < raw.length; i++) { raw[i] = sound(i / AIR_RATE, i); if (i % 6000 === 5999) yield; }
+  for (let i = 0; i < raw.length; i++) { raw[i] = sound(i / AIR_RATE, i); if (i % 400 === 399) yield; }
   const out = new Float32Array(n);
   for (let i = 0; i < n; i++) { const k = Math.min(1, i / seam); out[i] = raw[i]! * Math.sqrt(k) + (k < 1 ? raw[n + i]! * Math.sqrt(1 - k) : 0); }
   let sum = 0;
